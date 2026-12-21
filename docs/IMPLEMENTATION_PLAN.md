@@ -1,0 +1,89 @@
+# Sluice checkpoint ledger
+
+**Resume here.** Design and gated S0–S8 implementation approved. Local commits and reviewed pushes authorized.
+S0 live round trip passed. Next is S1.1. No release or benchmark yet.
+Read AGENTS.md, this file, the applicable sections of SPEC.md and TEST_MATRIX.md, then inspect
+`git status --short --branch` and the working diff. Preserve unfinished work.
+Run the last recorded check before starting the first unchecked task whose dependencies passed.
+
+## Working agreement
+
+- Follow SPEC.md in order. Use one codex/sN-… branch per milestone when authorized.
+  Keep each change near 300 lines or less with one focused acceptance check. Reference the listed SL IDs in tests and commits.
+- Define the interface, write a failing invariant test, build a deterministic fake where useful,
+  implement the adapter, then run the live and failure cases. Inject time, randomness and IDs.
+- For each slice record branch, changed files, commands and outcomes, seeds, remaining risks and next test below.
+  Check a box only after the acceptance test and review. Interrupted work stays unchecked.
+  Run race tests, lint and available chaos checks. Record unavailable checks explicitly.
+- The lead owns protocols, integration, diff review and final validation. Assign independent bounded work
+  to at most two agents, using lighter models for routine fixtures/docs and stronger models for protocol review.
+  Review stale ownership, duplicate delivery, lost acknowledgements and cancellation with regression tests.
+  Add three lines explaining each milestone, log corrections in ai-log.md and draft numbered ADRs for owner review.
+- The proposed MVP gate includes SL-F8 despite its later scheduling in the milestone table.
+  All stretch requirements stay in scope. Revisit performance targets only after the S3 baseline.
+  License selection, visibility changes and upstream submissions remain separate.
+
+## S0 • local viability
+
+- [x] S0.1 SL-N6 — pin toolchain and module versions, check ARM64 images and licenses, define bounded Compose services, validate configuration and health from clean volumes.
+- [x] S0.2 SL-F5/F14 — integration test creates a REST table, appends Arrow Parquet with field IDs to MinIO, reloads custom offsets and reads exact rows via DuckDB.
+- [x] S0.3 SL-N1/N6 — reproduce with Compose, race/lint CI and documented commands. Record go/no-go and chosen fallback if blocked. Prove the commit path before relying on it.
+
+## S1 • source
+
+- [ ] S1.1 SL-F2/F6 — four-table fixture and committed-only workload oracle, including a rolled-back transaction and independent WAL identity mapping.
+- [ ] S1.2 SL-F2/F3 — recorded pgoutput fixtures, typed envelope and JSON codec. Exercise key changes, unchanged TOAST and truncate.
+- [ ] S1.3 SL-F3/F4/N5 — ordered franz-go publication, contiguous transaction acknowledgement, bounded spill and heartbeat. Crash after broker acknowledgement.
+- [ ] S1.4 SL-F2–F4 — verify 1M mixed changes per key and 2M-row transaction memory limit.
+
+## S2 • bootstrap
+
+- [ ] S2.1 SL-F1 — export slot snapshot and persist ordered PK ranges. Resume interrupted chunks while the snapshot survives.
+- [ ] S2.2 SL-F1/F4 — crash before and after sealing, replay concurrent writes and compare identities at the boundary.
+
+## S3 • durable changelog
+
+- [ ] S3.1 SL-F5/N5 — size/time batching and day-partitioned Parquet with matching field IDs. Test idle flush.
+- [ ] S3.2 SL-F5/F6 — conditional commit with partition progress, ownership and source replay checks. Test unknown results, duplicate-only batches and rebalances.
+- [ ] S3.3 SL-F6/N1 — 100 actual sink kills around commit, compare against oracle after each recovery.
+- [ ] S3.4 SL-N2–N5 — record first measured baseline, hardware, versions and shortfalls.
+
+## S4 • MVP gate
+
+- [ ] S4.1 SL-F7 — merge only affected buckets with atomic watermark. Test late events, deletes, truncate and recovery.
+- [ ] S4.2 SL-F14 — independent DuckDB counts and per-key hashes. Detect injected missing, extra and changed rows.
+- [ ] S4.3 SL-F8 — evolve nullable additions and widening by ID, enforce rename/drop policy and reject unsupported changes.
+- [ ] S4.4 SL-F1–F8/F14/N1 — basic end-to-end chaos run with S-I1 through S-I5 checked after recovery.
+
+## S5 • contracts
+
+- [ ] S5.1 SL-F8/F9 — strict YAML validation, schema policy, stable IDs and add-column under load.
+- [ ] S5.2 SL-F3/F8 — registry-backed Avro and replay of historical JSON.
+- [ ] S5.3 SL-F16 — durable DLQ with reason and position. Continue past poison, isolate schema pauses to one table.
+
+## S6 • maintenance and flow control
+
+- [ ] S6.1 SL-F10 — compact concurrently with commits and preserve progress. Measure file sizes.
+- [ ] S6.2 SL-F10 — expire snapshots and safely collect unreferenced files. Verify retention boundaries.
+- [ ] S6.3 SL-F11/N5 — bound backlog and memory with slow sink, preserve slot heartbeat and alert on lag.
+
+## S7 • operational gate
+
+- [ ] S7.1 SL-F13 — Prometheus, OpenTelemetry, Grafana, correlated logs and freshness/lag alerts.
+- [ ] S7.2 SL-F12 — rebuild twice from offset zero and from fresh bootstrap. Compare current state and applicable history.
+- [ ] S7.3 SL-F15 — verify masking and dropping across files, keys, logs and failure paths.
+- [ ] S7.4 SL-N1/N4 — nightly 100 seeded schedules, retain failed seeds, measure recovery and verify all invariants. Exercise Kafka KRaft.
+
+## S8 • reproducibility and delivery
+
+- [ ] S8.1 SL-N2–N6 — make bench B1–B6, independent heartbeat poller, 60 s warm-up, three or more runs, median and spread in docs/bench and README.
+- [ ] S8.2 SL-F6/F14/N6 — clean-clone quickstart and make demo, two-minute crash GIF, architecture and commit diagrams, limitations and recovery runbook.
+- [ ] S8.3 SL-N1–N6 — verify CI evidence, ADRs 1–11, correction log, design and bug articles, measured resume bullet and release checklist. Track external actions separately.
+
+## Handoff log
+
+- Discovery (SL-N6) — empty Git history on main. macOS ARM64, Go 1.25.1, Homebrew and Make available. Docker, Compose and DuckDB missing from PATH. Original spec copied verbatim and checked with cmp. No test harness yet.
+- S0 (SL-F5/F14/N6) • codex/s0-spike. make test lint and make spike passed locally on ARM64. CI authored, remote status unknown. Docker Hub and Quay MinIO pulls failed, so the stack uses the Alpine MinIO distribution. The shared stack uses Compose directly. Isolated testcontainers fixtures start in S1. No chaos suite exists yet.
+  1. Create an isolated table in a persistent REST catalog.
+  2. Append one Arrow row with its next Kafka offset and reload the snapshot summary.
+  3. Read that exact metadata URI using independent DuckDB Iceberg support.

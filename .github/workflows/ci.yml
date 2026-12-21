@@ -1,0 +1,23 @@
+name: Sluice
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make test lint
+      - name: Install DuckDB CLI for SL-F14
+        run: |
+          curl -fsSL --retry 3 -o duckdb.zip https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb_cli-linux-amd64.zip
+          unzip duckdb.zip -d "$RUNNER_TEMP/duckdb"
+          echo "$RUNNER_TEMP/duckdb" >> "$GITHUB_PATH"
+      - run: duckdb :memory: 'INSTALL httpfs; INSTALL iceberg;'
+      - run: make spike
+      - if: always()
+        run: make down

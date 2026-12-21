@@ -1,0 +1,95 @@
+name: sluice
+
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_DB: sluice
+      POSTGRES_USER: sluice
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=8", "-c", "max_wal_senders=8"]
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sluice -d sluice"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redpanda:
+    image: redpandadata/redpanda:v25.2.2
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=768M
+      - --reserve-memory=0M
+      - --overprovisioned
+      - --kafka-addr=internal://0.0.0.0:29092,external://0.0.0.0:9092
+      - --advertise-kafka-addr=internal://redpanda:29092,external://localhost:9092
+      - --schema-registry-addr=0.0.0.0:8081
+    ports: ["127.0.0.1:9092:9092", "127.0.0.1:9644:9644", "127.0.0.1:8081:8081"]
+    volumes: ["redpanda-data:/var/lib/redpanda/data"]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  minio:
+    image: alpine/minio:RELEASE.2025-10-15T17-29-55Z
+    entrypoint: ["minio"]
+    command: ["server", "/tmp/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: sluice
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?set MINIO_PASSWORD in deploy/.env}
+    ports: ["127.0.0.1:9000:9000"]
+    volumes: ["minio-data:/tmp"]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio-init:
+    image: curlimages/curl:8.17.0
+    depends_on:
+      minio: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        bucket=http://minio:9000/warehouse
+        signed() { curl -fsS --max-time 10 --aws-sigv4 "aws:amz:us-east-1:s3" -u "sluice:$${MINIO_PASSWORD}" "$$@" "$$bucket"; }
+        signed -I >/dev/null || signed -X PUT
+        signed -I >/dev/null
+    environment:
+      MINIO_PASSWORD: ${MINIO_PASSWORD:?set MINIO_PASSWORD in deploy/.env}
+    mem_limit: 128m
+    restart: "no"
+
+  iceberg-rest:
+    image: tabulario/iceberg-rest:1.6.0
+    depends_on:
+      minio-init: {condition: service_completed_successfully}
+    environment:
+      CATALOG_URI: jdbc:sqlite:/tmp/sluice.db
+      CATALOG_WAREHOUSE: s3://warehouse/
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://minio:9000
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+      AWS_ACCESS_KEY_ID: sluice
+      AWS_SECRET_ACCESS_KEY: ${MINIO_PASSWORD:?set MINIO_PASSWORD in deploy/.env}
+      AWS_REGION: us-east-1
+    ports: ["127.0.0.1:8181:8181"]
+    volumes: ["catalog-data:/tmp"]
+    mem_limit: 768m
+
+volumes:
+  postgres-data:
+  redpanda-data:
+  minio-data:
+  catalog-data:
