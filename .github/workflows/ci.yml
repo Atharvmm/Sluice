@@ -19,5 +19,6 @@ jobs:
           echo "$RUNNER_TEMP/duckdb" >> "$GITHUB_PATH"
       - run: duckdb :memory: 'INSTALL httpfs; INSTALL iceberg;'
       - run: make spike
+      - run: go test -race -tags=integration -run "Test(Recorded|LostReplicationSlot|KafkaPerKeyOrder|SourceRestart)" ./test/integration
       - if: always()
         run: make down

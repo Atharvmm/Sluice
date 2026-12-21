@@ -22,4 +22,11 @@ lint:
 
 spike: up
 	@set -eu; . ./deploy/.env; export AWS_ACCESS_KEY_ID=sluice AWS_SECRET_ACCESS_KEY="$$MINIO_PASSWORD" AWS_REGION=us-east-1; \
-	go test -race -tags=integration -count=1 -v ./test/integration
+	go test -race -tags=integration -count=1 -run TestIcebergSpikeRoundTrip -v ./test/integration
+
+.PHONY: test-source test-chaos
+test-source:
+	SLUICE_MILLION=1 SLUICE_LARGE=1 GOMEMLIMIT=320MiB go test -race -tags=integration -count=1 -timeout=35m -v -run 'Test(Recorded|LostReplicationSlot|KafkaPerKeyOrder|LargeTransaction|SourceRestart)' ./test/integration
+
+test-chaos:
+	go test -race -tags=integration -count=1 -run TestSourceRestart ./test/integration

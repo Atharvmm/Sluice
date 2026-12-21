@@ -1,7 +1,7 @@
 # Sluice checkpoint ledger
 
 **Resume here.** Design and gated S0–S8 implementation approved. Local commits and reviewed pushes authorized.
-S0 live round trip passed. Next is S1.1. No release or benchmark yet.
+S0 live round trip passed. S1 source checks passed. Next is S2.1. No release or benchmark yet.
 Read AGENTS.md, this file, the applicable sections of SPEC.md and TEST_MATRIX.md, then inspect
 `git status --short --branch` and the working diff. Preserve unfinished work.
 Run the last recorded check before starting the first unchecked task whose dependencies passed.
@@ -31,10 +31,10 @@ Run the last recorded check before starting the first unchecked task whose depen
 
 ## S1 • source
 
-- [ ] S1.1 SL-F2/F6 — four-table fixture and committed-only workload oracle, including a rolled-back transaction and independent WAL identity mapping.
-- [ ] S1.2 SL-F2/F3 — recorded pgoutput fixtures, typed envelope and JSON codec. Exercise key changes, unchanged TOAST and truncate.
-- [ ] S1.3 SL-F3/F4/N5 — ordered franz-go publication, contiguous transaction acknowledgement, bounded spill and heartbeat. Crash after broker acknowledgement.
-- [ ] S1.4 SL-F2–F4 — verify 1M mixed changes per key and 2M-row transaction memory limit.
+- [x] S1.1 SL-F2/F6 — four-table fixture and committed-only workload oracle, including a rolled-back transaction and independent WAL identity mapping.
+- [x] S1.2 SL-F2/F3 — recorded pgoutput fixtures, typed envelope and JSON codec. Exercise key changes, unchanged TOAST and truncate.
+- [x] S1.3 SL-F3/F4/N5 — ordered franz-go publication, contiguous transaction acknowledgement, bounded spill and heartbeat. Crash after broker acknowledgement.
+- [x] S1.4 SL-F2–F4 — verify 1M mixed changes per key and 2M-row transaction memory limit.
 
 ## S2 • bootstrap
 
@@ -87,3 +87,8 @@ Run the last recorded check before starting the first unchecked task whose depen
   1. Create an isolated table in a persistent REST catalog.
   2. Append one Arrow row with its next Kafka offset and reload the snapshot summary.
   3. Read that exact metadata URI using independent DuckDB Iceberg support.
+- S1 (SL-F2–F4/F6/N5) • codex/s1-source. Source crash subprocess replayed the two acknowledged events with identical IDs and completed the third. Captured a PostgreSQL 17.6 WAL fixture. The 1M test matched Kafka to committed audit intent and WAL positions from a second slot. Repeated successfully after publication validation and buffer changes. Colima runs use DOCKER_HOST=unix://$HOME/.colima/sluice/docker.sock and TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock.
+  1. Decode pgoutput v1 using cached relation metadata and a zero-based sequence per commit.
+  2. Publish bounded batches and send feedback for the last fully acknowledged transaction while waiting.
+  3. Resume from the retained logical slot. Repeated source identities must be deduplicated in S3.
+- S1.4 (SL-N5) • TestLargeTransactionMemoryBound under -race and GOMEMLIMIT=320MiB streamed 2,000,000 rows from one PostgreSQL transaction with a counting publisher. Highest sampled RSS 136,380,416 bytes. This excludes Kafka production. Verified slot advance after the final batch, startup rejection checks, make test lint, integration vet and command builds.

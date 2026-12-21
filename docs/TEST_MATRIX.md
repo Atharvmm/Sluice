@@ -1,6 +1,6 @@
 # Planned test matrix
 
-**Status: PLANNED.** This file specifies tests; it records no executed or passing tests. Names below are proposed stable test names. Each maps to the TRD edge cases, requirements and checkpoint. Checkpoints: S0 spike, S1 source, S2 snapshot, S3 sink, S4 merge/verification, S5 contracts/evolution, S6 maintenance/backpressure, S7 observability/chaos/rebuild, S8 packaging/benchmarks.
+**Coverage plan.** Executed checks and results are tracked in IMPLEMENTATION_PLAN.md. Names below are proposed stable test names. Each maps to the TRD edge cases, requirements and checkpoint. Checkpoints: S0 spike, S1 source, S2 snapshot, S3 sink, S4 merge/verification, S5 contracts/evolution, S6 maintenance/backpressure, S7 observability/chaos/rebuild, S8 packaging/benchmarks.
 
 ## Invariants to assert
 
@@ -29,12 +29,12 @@
 | CommitConflictWithCompaction | SL-F5, SL-F10 | S3/S6 | Concurrent conflict refreshes metadata and retries; offsets and changelog remain correct. |
 | MergePrimaryKeyUpdate | SL-F7 | S4 | PK change removes old key and inserts new key; current state equals source. |
 | ContractRejectsNoPrimaryKey | SL-F9 | S5 | Startup rejects table lacking configured primary key with clear diagnostic. |
-| LargeTransactionMemoryBound | SL-F4, SL-F11, SL-N5 | S6 | 2M-row transaction is streamed/spilled under 512 MB and LSN ack waits for transaction events. |
+| LargeTransactionMemoryBound | SL-F4, SL-F11, SL-N5 | S1/S6 | 2M-row transaction is streamed/spilled under 512 MB and LSN ack waits for transaction events. |
 | UnchangedToastColumnPreserved | SL-F2, SL-F7 | S1/S4 | Update omitting unchanged TOAST value never writes null; prior value is preserved or explicit unchanged marker handled. |
 | TruncateCurrentState | SL-F2, SL-F7 | S1/S4 | Truncate appears as `op=t` in changelog and current table follows documented policy. |
 | LostReplicationSlot | SL-F4 | S1 | Dropped/expired slot stops with clear error and documented re-snapshot recovery path. |
 | SlotLagBackpressure | SL-F11, SL-N5 | S6 | Slow sink keeps memory bounded, exposes lag/alert, pauses WAL reads and documents disk risk/max_slot_wal_keep_size. |
-| AddNullableColumnUnderLoad | SL-F8, SL-F5 | S5 | New field gets a fresh field ID; schema is committed before versioned files; old files remain readable. |
+| AddNullableColumnUnderLoad | SL-F8, SL-F5 | S4/S5 | New field gets a fresh field ID; schema is committed before versioned files; old files remain readable. |
 | IncompatibleTypeDeadLettersAndPausesTable | SL-F8, SL-F9, SL-F16 | S5 | Text-to-int violation is dead-lettered and pauses only affected table. |
 | ColumnRenamePolicy | SL-F8, SL-F9 | S5 | Rename map preserves intended field identity; absent map follows explicit contract policy. |
 | TypeMappingMatrix | SL-F2, SL-F8 | S1/S5 | timestamptz is UTC microseconds; numeric follows declared decimal/string policy; jsonb stringifies; unsupported type fails startup listing columns. |
@@ -50,12 +50,9 @@
 | ChaosSeedOracle | SL-F6, SL-N1, SL-N4 | S7 | Each seeded schedule checks invariants after run; 100 schedules have zero violations and recovery target is measured. |
 | BenchmarkWorkloadSmoke | SL-N2, SL-N3 | S8 | `make bench` runs B1–B6 and publishes measured results/methodology without asserting unmeasured targets as facts. |
 | CleanCloneDemo | SL-N6 | S8 | From clean clone, documented `make demo` works with local Compose and no cloud spend. |
+| WidenNumericUnderLoad | SL-F8 | S4/S5 | Supported widening preserves IDs and earlier rows. |
+| SnapshotGenerationRestart | SL-F1 | S2 | Incomplete exports remain invisible. Sealed chunks resume at a stable event identity. |
+| FreshRebuild | SL-F12 | S7 | A new bootstrap restores current state. Expired history is excluded. |
+| DashboardFreshnessAlert | SL-F13 | S7 | Delayed heartbeats trigger the configured alert. |
 
-## Gaps and assumptions
-
-- The TRD specifies five correctness invariants, but does not define the exact oracle representation or dedup behavior for snapshot `op=r` rows at the consistent-point LSN. Define this before implementing `SnapshotConcurrentWrites`.
-- TRD says primary-key updates become delete+insert in current state, but does not define changelog event encoding (single update with old/new key versus two events); test must follow a documented contract.
-- TRUNCATE policy is explicitly “by policy” without enumerating choices; pin one before making `TruncateCurrentState` executable.
-- `RebuildFromKafka` acceptance says rebuild equals original but fresh-snapshot path lacks separate acceptance criteria; clarify expected baseline and idempotency boundary.
-- Some requirements have no specific edge-case row: freshness alert/dashboard (SL-F13), numeric widening (SL-F8), invalid YAML contract variants (SL-F9), and NFR resource/latency/throughput/recovery thresholds (SL-N2–N5). Add dedicated tests/measurement gates when detailed acceptance is defined.
-- “Minimum file size” at low traffic is not an operationally precise target; `LowRateTimedFlush` currently verifies timed flush and later compaction, not a size threshold.
+The low-rate minimum file size is a tuning target after the baseline. A timed flush must still expose a partial batch. See ARCHITECTURE.md for proposed decisions on keys, truncation and replay.
