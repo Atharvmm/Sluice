@@ -28,16 +28,8 @@ func validateCoverage(name string, actions, rows, columns bool) error {
 	return nil
 }
 
-// Open validates the publication and refuses implicit slot recreation. Creating
-// a slot on an existing database intentionally omits history (stream-only mode).
-func Open(ctx context.Context, dsn string, init bool) (*pgconn.PgConn, uint64, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	conn, err := pgx.Connect(ctx, dsn)
-	if err != nil {
-		return nil, 0, fmt.Errorf("connect source: %w", err)
-	}
-	defer conn.Close(ctx)
+// ValidatePublication ensures the snapshot and the WAL cover the same rows.
+func ValidatePublication(ctx context.Context, conn *pgx.Conn) error {
 	rows, err := conn.Query(ctx, `SELECT n.nspname||'.'||c.relname, EXISTS(
  SELECT FROM pg_index i WHERE i.indrelid=c.oid AND i.indisprimary),c.relreplident::text,
  pub.pubinsert AND pub.pubupdate AND pub.pubdelete AND pub.pubtruncate,
@@ -48,7 +40,7 @@ func Open(ctx context.Context, dsn string, init bool) (*pgconn.PgConn, uint64, e
  JOIN pg_publication pub ON pub.pubname=p.pubname
  JOIN pg_class c ON c.relnamespace=n.oid AND c.relname=p.tablename WHERE p.pubname=$1`, Publication)
 	if err != nil {
-		return nil, 0, err
+		return err
 	}
 	defer rows.Close()
 	count := 0
@@ -56,21 +48,77 @@ func Open(ctx context.Context, dsn string, init bool) (*pgconn.PgConn, uint64, e
 		var name, identity string
 		var pk, actions, allRows, columns bool
 		if err := rows.Scan(&name, &pk, &identity, &actions, &allRows, &columns); err != nil {
-			return nil, 0, err
+			return err
 		}
 		if err := validateCoverage(name, actions, allRows, columns); err != nil {
-			return nil, 0, err
+			return err
 		}
 		if !pk || identity != "d" {
-			return nil, 0, fmt.Errorf("%s requires primary key and REPLICA IDENTITY DEFAULT", name)
+			return fmt.Errorf("%s requires primary key and REPLICA IDENTITY DEFAULT", name)
 		}
 		count++
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, err
+		return err
 	}
 	if count == 0 {
-		return nil, 0, errors.New("empty or missing publication sluice")
+		return errors.New("empty or missing publication sluice")
+	}
+	return nil
+}
+
+// LockStartup serializes the preflight check with slot creation. Closing the
+// session releases it once the replication connection owns the slot.
+func LockStartup(ctx context.Context, db *pgx.Conn) error {
+	var locked bool
+	if err := db.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended('sluice.bootstrap',0))").Scan(&locked); err != nil {
+		return err
+	}
+	if !locked {
+		return errors.New("another source startup or bootstrap is active")
+	}
+	return nil
+}
+
+// Open validates the publication and refuses implicit slot recreation. Creating
+// a slot on an existing database intentionally omits history (stream-only mode).
+func Open(ctx context.Context, dsn string, init bool) (*pgconn.PgConn, uint64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return nil, 0, fmt.Errorf("connect source: %w", err)
+	}
+	defer conn.Close(ctx)
+	if err := LockStartup(ctx, conn); err != nil {
+		return nil, 0, err
+	}
+	if err := ValidatePublication(ctx, conn); err != nil {
+		return nil, 0, err
+	}
+	var boot bool
+	if err := conn.QueryRow(ctx, "SELECT to_regclass('sluice_internal.bootstrap') IS NOT NULL").Scan(&boot); err != nil {
+		return nil, 0, err
+	}
+	var floor pglogrepl.LSN
+	if boot {
+		var phase, point string
+		err := conn.QueryRow(ctx, "SELECT phase,COALESCE(point::text,'') FROM sluice_internal.bootstrap WHERE slot=$1", Slot).Scan(&phase, &point)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, 0, err
+		}
+		if err == nil {
+			if init {
+				return nil, 0, errors.New("refusing stream-only slot initialization over a bootstrap generation")
+			}
+			if phase != "done" {
+				return nil, 0, errors.New("incomplete bootstrap, resume with -snapshot")
+			}
+			floor, err = pglogrepl.ParseLSN(point)
+			if err != nil {
+				return nil, 0, err
+			}
+		}
 	}
 	if init {
 		if _, err := conn.Exec(ctx, `select pg_create_logical_replication_slot('sluice','pgoutput')`); err != nil {
@@ -86,6 +134,7 @@ func Open(ctx context.Context, dsn string, init bool) (*pgconn.PgConn, uint64, e
 	if err != nil {
 		return nil, 0, err
 	}
+	start = max(start, floor)
 	cfg, err := pgconn.ParseConfig(dsn)
 	if err != nil {
 		return nil, 0, err

@@ -30,3 +30,13 @@ Use Docker with the testcontainers socket mapped into the reaper. On Colima set 
 - This mode captures future changes only. If the slot or required WAL disappears, stop consumers, preserve the old generation for comparison, and rebuild from a consistent snapshot in a new generation. Creating a new stream-only slot cannot repair missing history. Monitor retained WAL, including during idle periods, and configure max_slot_wal_keep_size according to available source disk.
 
 The source currently expects unfiltered publications with primary keys, default replica identity, and valid Kafka topic names of the form schema.table. Values are PostgreSQL text or NULL, with unchanged TOAST fields explicitly marked. Broker record limits still apply. The demo workload assumes a fresh database and uses synthetic id/value columns.
+
+## Snapshot and stream
+
+For an existing demo database with the publication configured and no Sluice slot, run `go run ./cmd/source -snapshot` instead of `-init-slot`. Use the same flag after interruption. Test with `make test-snapshot`.
+
+The database role needs replication access, read access to published tables and permission to create the private sluice_internal schema. Exclude that schema from the publication. Provision disk for a complete copy encoded as JSON, its WAL, and changes made during the copy. Keep source DDL fixed through handoff.
+
+A copy is staged transactionally in PostgreSQL. A lost exporter before sealing requires fresh capture, since its snapshot cannot survive the exporting session. After sealing, the source resumes chunk publication from the durable cursor. It removes each staged chunk only after broker acknowledgement. A lost response may cause redelivery with unchanged identifiers.
+
+Do not replace, manually advance or reuse the Sluice slot. An external replacement cannot always be distinguished from a legitimately progressed slot. Do not publish the internal staging schema.

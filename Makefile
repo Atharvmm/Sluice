@@ -30,3 +30,7 @@ test-source:
 
 test-chaos:
 	go test -race -tags=integration -count=1 -run TestSourceRestart ./test/integration
+
+.PHONY: test-snapshot
+test-snapshot:
+	go test -race -count=1 -tags=integration -run TestSnapshot -v ./test/integration

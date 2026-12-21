@@ -1,7 +1,7 @@
 # Sluice checkpoint ledger
 
 **Resume here.** Design and gated S0–S8 implementation approved. Local commits and reviewed pushes authorized.
-S0 live round trip passed. S1 source checks passed. Next is S2.1. No release or benchmark yet.
+S0 live round trip passed. S1 and S2 source checks passed. Next is S3.1. No release or benchmark yet.
 Read AGENTS.md, this file, the applicable sections of SPEC.md and TEST_MATRIX.md, then inspect
 `git status --short --branch` and the working diff. Preserve unfinished work.
 Run the last recorded check before starting the first unchecked task whose dependencies passed.
@@ -38,8 +38,8 @@ Run the last recorded check before starting the first unchecked task whose depen
 
 ## S2 • bootstrap
 
-- [ ] S2.1 SL-F1 — export slot snapshot and persist ordered PK ranges. Resume interrupted chunks while the snapshot survives.
-- [ ] S2.2 SL-F1/F4 — crash before and after sealing, replay concurrent writes and compare identities at the boundary.
+- [x] S2.1 SL-F1 — export slot snapshot and persist ordered PK ranges. Resume interrupted chunks while the snapshot survives.
+- [x] S2.2 SL-F1/F4 — crash before and after sealing, replay concurrent writes and compare identities at the boundary.
 
 ## S3 • durable changelog
 
@@ -92,3 +92,8 @@ Run the last recorded check before starting the first unchecked task whose depen
   2. Publish bounded batches and send feedback for the last fully acknowledged transaction while waiting.
   3. Resume from the retained logical slot. Repeated source identities must be deduplicated in S3.
 - S1.4 (SL-N5) • TestLargeTransactionMemoryBound under -race and GOMEMLIMIT=320MiB streamed 2,000,000 rows from one PostgreSQL transaction with a counting publisher. Highest sampled RSS 136,380,416 bytes. This excludes Kafka production. Verified slot advance after the final batch, startup rejection checks, make test lint, integration vet and command builds.
+- S2 (SL-F1/F4) • codex/s2-snapshot. Tested concurrent writes, 10,000 composite-key updates, pre-seal failure, replay after a lost acknowledgement, and a guard against skipping WAL after slot loss.
+  1. Hold an exported snapshot and scan the publication using primary-key ranges.
+  2. Seal an immutable generation transactionally and checkpoint each acknowledged chunk.
+  3. Start WAL at the later of the sealed point and confirmed position. A failed unsealed export requires a new consistent point and a fresh copy.
+  make test lint test-snapshot test-chaos and integration-tagged vet passed locally. Before sealing, lost exporters restart the scan. Resumption from an acknowledged chunk applies after sealing.
