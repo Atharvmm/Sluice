@@ -20,6 +20,7 @@ jobs:
       - run: duckdb :memory: 'INSTALL httpfs; INSTALL iceberg;'
       - run: make spike
       - run: make test-snapshot
+      - run: make test-sink
       - run: go test -race -tags=integration -run "Test(Recorded|LostReplicationSlot|KafkaPerKeyOrder|SourceRestart)" ./test/integration
       - if: always()
         run: make down

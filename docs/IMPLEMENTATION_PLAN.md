@@ -1,7 +1,7 @@
 # Sluice checkpoint ledger
 
 **Resume here.** Design and gated S0–S8 implementation approved. Local commits and reviewed pushes authorized.
-S0 live round trip passed. S1 and S2 source checks passed. Next is S3.1. No release or benchmark yet.
+S0 live round trip passed. S1 and S2 source checks passed. S3 passed. Next is S4.1. No release or benchmark yet.
 Read AGENTS.md, this file, the applicable sections of SPEC.md and TEST_MATRIX.md, then inspect
 `git status --short --branch` and the working diff. Preserve unfinished work.
 Run the last recorded check before starting the first unchecked task whose dependencies passed.
@@ -43,10 +43,10 @@ Run the last recorded check before starting the first unchecked task whose depen
 
 ## S3 • durable changelog
 
-- [ ] S3.1 SL-F5/N5 — size/time batching and day-partitioned Parquet with matching field IDs. Test idle flush.
-- [ ] S3.2 SL-F5/F6 — conditional commit with partition progress, ownership and source replay checks. Test unknown results, duplicate-only batches and rebalances.
-- [ ] S3.3 SL-F6/N1 — 100 actual sink kills around commit, compare against oracle after each recovery.
-- [ ] S3.4 SL-N2–N5 — record first measured baseline, hardware, versions and shortfalls.
+- [x] S3.1 SL-F5/N5 — size/time batching and day-partitioned Parquet with matching field IDs. Test idle flush.
+- [x] S3.2 SL-F5/F6 — conditional commit with partition progress, ownership and source replay checks. Test unknown results, duplicate-only batches and rebalances.
+- [x] S3.3 SL-F6/N1 — 100 actual sink kills around commit, compare against oracle after each recovery.
+- [x] S3.4 SL-N2–N5 — record first measured baseline, hardware, versions and shortfalls.
 
 ## S4 • MVP gate
 
@@ -97,3 +97,8 @@ Run the last recorded check before starting the first unchecked task whose depen
   2. Seal an immutable generation transactionally and checkpoint each acknowledged chunk.
   3. Start WAL at the later of the sealed point and confirmed position. A failed unsealed export requires a new consistent point and a fresh copy.
   make test lint test-snapshot test-chaos and integration-tagged vet passed locally. Before sealing, lost exporters restart the scan. Resumption from an acknowledged chunk applies after sealing.
+- S3 (SL-F5/F6/N3) • codex/s3-sink. Live REST/MinIO integration covered ownership fencing, broker replay at new offsets, callback-based process kills and DuckDB multiset comparison. A 20k-event consumer test recorded an exploratory baseline in docs/bench/RESULTS.md. Unit tests, command builds and vet including integration tags passed.
+  1. Seek each Kafka partition to the next unread position in Iceberg, then batch by row count or broker fetch deadline.
+  2. Reject gaps and suppress repeated source tuples under the ordered single-partition demo contract.
+  3. Stage Parquet, then conditionally commit data, owner generation, offsets and source positions against the pinned head. Reload on conflicts.
+- SL-F6 • SLUICE_CHAOS_100=1 sink integration passed twice, most recently with pre-recovery offset assertions, generation fencing and the catalog SQLite WAL configuration. This is the S3 deterministic kill suite. S7 mixed-fault schedules remain pending.

@@ -32,3 +32,27 @@ flowchart LR
 ## Limits
 
 Stable partition counts, retained Kafka history and retained WAL are preconditions for normal recovery. Slot loss requires a fresh bootstrap. Rebuilding from that point restores current state only. A fresh snapshot cannot recover expired historical events. There is no cross-table ordering guarantee. A hard delete of a current row leaves append-only history and may leave old files. Expiry alone cannot erase values still referenced by history.
+
+## Sink commit boundary (SL-F5/F6)
+
+```mermaid
+sequenceDiagram
+  participant K as Kafka
+  participant S as Sink
+  participant C as Iceberg REST
+  participant M as MinIO
+  K->>S: Assign partitions and generation
+  S->>C: Pin head and claim ownership in a summary
+  C-->>S: Next offsets and source positions
+  S->>K: Seek and fetch
+  S->>M: Stage day-partitioned Parquet
+  S->>C: Compare head and commit files plus progress
+  alt Conflict or unknown outcome
+    S->>C: Reload progress and verify ownership
+    S->>S: Replan remaining records
+  else Success
+    S->>K: Continue fetching
+  end
+```
+
+The demo pins each table to partition zero. Repartitioning and uncoordinated producer changes are unsupported. Snapshot sequence precedes WAL at the same numeric LSN. A lower tuple is interpreted as replay under the ordered producer contract. The log must contain no gaps from compaction, filtering or retention. Broker offsets are never committed by this consumer. Empty Iceberg appends persist ownership or advance progress after duplicate-only batches. The kill suite uses a test subprocess with explicit partition seeks and real Writer commits. A separate group-consumer test exercises the assignment callbacks.

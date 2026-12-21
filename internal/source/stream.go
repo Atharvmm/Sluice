@@ -140,14 +140,42 @@ func Publisher(client *kgo.Client, codec event.Codec) func(context.Context, []ev
 	return func(ctx context.Context, rows []event.Event) error {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		records := make([]*kgo.Record, 0, len(rows))
-		for _, e := range rows {
-			key, value, err := codec.Encode(e)
-			if err != nil {
+		records, err := encodeRecords(codec, rows)
+		if err != nil {
+			return err
+		}
+		// Keep each synchronous request below the configured producer limit.
+		// No later request may overtake an unsuccessful prefix.
+		for len(records) > 0 {
+			n, size := 0, 0
+			for n < len(records) {
+				cost := len(records[n].Key) + len(records[n].Value) + 128
+				if size+cost > 900000 {
+					break
+				}
+				size += cost
+				n++
+			}
+			if err := client.ProduceSync(ctx, records[:n]...).FirstErr(); err != nil {
 				return err
 			}
-			records = append(records, &kgo.Record{Topic: e.Table, Key: key, Value: value})
+			records = records[n:]
 		}
-		return client.ProduceSync(ctx, records...).FirstErr()
+		return nil
 	}
+}
+
+func encodeRecords(codec event.Codec, rows []event.Event) ([]*kgo.Record, error) {
+	records := make([]*kgo.Record, 0, len(rows))
+	for _, e := range rows {
+		key, value, err := codec.Encode(e)
+		if err != nil {
+			return nil, err
+		}
+		if len(key)+len(value)+128 > 900000 {
+			return nil, fmt.Errorf("record exceeds 900000 byte producer budget at %s/%d", e.LSN, e.Seq)
+		}
+		records = append(records, &kgo.Record{Topic: e.Table, Key: key, Value: value, Partition: 0})
+	}
+	return records, nil
 }

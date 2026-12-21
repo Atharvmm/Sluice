@@ -76,7 +76,8 @@ services:
     depends_on:
       minio-init: {condition: service_completed_successfully}
     environment:
-      CATALOG_URI: jdbc:sqlite:/tmp/sluice.db
+      CATALOG_URI: jdbc:sqlite:/tmp/sluice.db?journal_mode=WAL&busy_timeout=10000&transaction_mode=IMMEDIATE
+      CATALOG_CLIENTS: "1"
       CATALOG_WAREHOUSE: s3://warehouse/
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
       CATALOG_S3_ENDPOINT: http://minio:9000

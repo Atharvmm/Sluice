@@ -34,7 +34,7 @@ func run(ctx context.Context, initSlot, bootstrap bool) error {
 	if brokers == "" {
 		brokers = "127.0.0.1:9092"
 	}
-	k, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(brokers, ",")...), kgo.RequiredAcks(kgo.AllISRAcks()), kgo.RecordDeliveryTimeout(15*time.Second), kgo.AllowAutoTopicCreation())
+	k, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(brokers, ",")...), kgo.RecordPartitioner(kgo.ManualPartitioner()), kgo.RequiredAcks(kgo.AllISRAcks()), kgo.RecordDeliveryTimeout(15*time.Second), kgo.AllowAutoTopicCreation())
 	if err != nil {
 		return err
 	}

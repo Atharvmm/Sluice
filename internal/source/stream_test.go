@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sluice/internal/event"
 	"sluice/internal/pgoutput"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,5 +46,15 @@ func TestTransactionBoundary(t *testing.T) {
 		if (err != nil) != fail || sent != 5 || fail && s.Confirmed != 0 || !fail && s.Confirmed != 1<<32+3 {
 			t.Fatal(err, sent, s.Confirmed)
 		}
+	}
+}
+
+// SL-F4/F6: reject a bad middle record before handing any record to Kafka.
+func TestOversizePreflight(t *testing.T) {
+	e := event.Event{Op: "c", Key: map[string]any{"id": "1"}}
+	big := e
+	big.After = map[string]any{"value": strings.Repeat("x", 1<<20)}
+	if _, err := encodeRecords(event.JSON{}, []event.Event{e, big, e}); err == nil {
+		t.Fatal("accepted oversized middle record")
 	}
 }
