@@ -1,7 +1,7 @@
 # Sluice checkpoint ledger
 
 **Resume here.** Design and gated S0–S8 implementation approved. Local commits and reviewed pushes authorized.
-S0 live round trip passed. S1 and S2 source checks passed. S3 and S4 passed locally. Next is S5.1. The exploratory baseline is in docs/bench/RESULTS.md.
+S0 live round trip passed. S1 and S2 source checks passed. S3 and S4 passed locally. S5 passed locally. Next is S6.1. The exploratory baseline is in docs/bench/RESULTS.md.
 Read AGENTS.md, this file, the applicable sections of SPEC.md and TEST_MATRIX.md, then inspect
 `git status --short --branch` and the working diff. Preserve unfinished work.
 Run the last recorded check before starting the first unchecked task whose dependencies passed.
@@ -57,9 +57,9 @@ Run the last recorded check before starting the first unchecked task whose depen
 
 ## S5 • contracts
 
-- [ ] S5.1 SL-F8/F9 — strict YAML validation, schema policy, stable IDs and add-column under load.
-- [ ] S5.2 SL-F3/F8 — registry-backed Avro and replay of historical JSON.
-- [ ] S5.3 SL-F16 — durable DLQ with reason and position. Continue past poison, isolate schema pauses to one table.
+- [x] S5.1 SL-F8/F9 — strict YAML validation, schema policy, stable IDs and add-column under load.
+- [x] S5.2 SL-F3/F8 — registry-backed Avro and replay of historical JSON.
+- [x] S5.3 SL-F16 — durable DLQ with reason and position. Continue past poison, isolate schema pauses to one table.
 
 ## S6 • maintenance and flow control
 
@@ -107,3 +107,8 @@ Run the last recorded check before starting the first unchecked task whose depen
   2. Evolve Iceberg fields by ID. Commit the changed rows with their watermark. A split primary-key move retrieves unchanged fields from the old key's history.
   3. Compare quiescent source and lake rows by primary key and hash, separately checking the changelog identities and progress history.
 - S4 gate passed locally. Race tests, lint, snapshot suite, make test-mvp (two actual sink kills plus injected reconciliation differences), make test-chaos, recorded WAL, mixed Kafka workload, lost slot checks, integration vet and CLI builds passed. Remote CI status has not been verified.
+- S5 (SL-F8/F9/F16) • codex/s5-contracts. PostgreSQL contract validation includes actual primary-key order and included columns. Live DLQ test passed with historical JSON and registered Avro. End-to-end snapshot and WAL test now uses Avro, including the worker killed at commit boundaries.
+  1. Validate a contract per published table before opening the replication slot.
+  2. Register the generic Avro envelope and retain deterministic JSON key bytes. Resolve table evolution using the full relation metadata.
+  3. Acknowledge poison diagnostics before advancing offsets. Incompatible schema changes pause only the affected table with its offset unchanged.
+- S5 verification passed locally with make test lint test-contracts test-mvp test-chaos, integration vet and CLI builds. PII contracts fail closed at source startup until S7 masking.

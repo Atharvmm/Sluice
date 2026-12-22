@@ -17,12 +17,14 @@ const offsetsKey = "sluice.offsets"
 const positionsKey = "sluice.positions"
 
 type Record struct {
-	Partition int32
-	Offset    int64
-	Event     event.Event
+	Quarantined bool
+	Partition   int32
+	Offset      int64
+	Event       event.Event
 }
 
 type position struct {
+	Empty bool   `json:"empty,omitempty"`
 	LSN   uint64 `json:"lsn"`
 	Phase uint8  `json:"phase"`
 	Seq   uint64 `json:"seq"`
@@ -68,6 +70,13 @@ func (s State) Plan(records []Record) (State, []event.Event, error) {
 		}
 		if r.Offset > want {
 			return State{}, nil, fmt.Errorf("partition %d offset gap: got %d, want %d", r.Partition, r.Offset, want)
+		}
+		if r.Quarantined {
+			if _, exists := n.positions[r.Partition]; !exists {
+				n.positions[r.Partition] = position{Empty: true}
+			}
+			n.next[r.Partition] = want + 1
+			continue
 		}
 		hi, lo, ok := strings.Cut(r.Event.LSN, "/")
 		h, eh := strconv.ParseUint(hi, 16, 32)
@@ -152,7 +161,7 @@ func Parse(topic string, props map[string]string) (State, error) {
 		return State{}, errors.New("null source positions")
 	}
 	for k, v := range positions {
-		if v.LSN == 0 || v.Phase > 1 {
+		if v.Empty && v != (position{Empty: true}) || !v.Empty && v.LSN == 0 || v.Phase > 1 {
 			return State{}, errors.New("bad source position")
 		}
 		p, e := strconv.ParseInt(k, 10, 32)

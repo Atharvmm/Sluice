@@ -44,3 +44,8 @@ test-sink: up
 test-mvp: up
 	@set -eu; . ./deploy/.env; export AWS_ACCESS_KEY_ID=sluice AWS_SECRET_ACCESS_KEY="$$MINIO_PASSWORD" AWS_REGION=us-east-1; \
 	go test -race -tags=integration -count=1 -run TestMVP -v ./test/integration
+
+.PHONY: test-contracts
+test-contracts: up
+	@set -eu; . ./deploy/.env; export AWS_ACCESS_KEY_ID=sluice AWS_SECRET_ACCESS_KEY="$$MINIO_PASSWORD" AWS_REGION=us-east-1; \
+	go test -race -tags=integration -count=1 -run TestContracts -v ./test/integration

@@ -1,0 +1,9 @@
+table: public.products
+owner: data-platform
+primary_key: [id]
+freshness_slo_seconds: 30
+evolution:
+  allow: [add_nullable_column, widen_numeric]
+  on_violation: dead_letter_and_pause_table
+  rename_map: {}
+pii: []

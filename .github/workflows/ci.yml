@@ -22,6 +22,7 @@ jobs:
       - run: make test-snapshot
       - run: make test-sink
       - run: make test-mvp
+      - run: make test-contracts
       - run: go test -race -tags=integration -run "Test(Recorded|LostReplicationSlot|KafkaPerKeyOrder|SourceRestart)" ./test/integration
       - if: always()
         run: make down

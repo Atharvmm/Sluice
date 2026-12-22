@@ -1,0 +1,25 @@
+{
+  "type": "record", "name": "Envelope", "namespace": "sluice",
+  "fields": [
+    {"name":"op", "type":"string"},
+    {"name":"table", "type":"string"},
+    {"name":"lsn", "type":"string"},
+    {"name":"seq", "type":"long"},
+    {"name":"tx_id", "type":"long"},
+    {"name":"ts", "type":{"type":"long", "logicalType":"timestamp-micros"}},
+    {"name":"schema_version", "type":"int"},
+    {"name":"key", "type":["null", {"type":"map", "values":["null","string"]}], "default":null},
+    {"name":"before", "type":["null", {"type":"map", "values":["null","string"]}], "default":null},
+    {"name":"after", "type":["null", {"type":"map", "values":["null","string"]}], "default":null},
+    {"name":"unchanged", "type":["null", {"type":"array", "items":"string"}], "default":null},
+    {"name":"columns", "type":["null", {"type":"array", "items":{
+      "type":"record", "name":"Column", "fields":[
+        {"name":"name", "type":"string"},
+        {"name":"oid", "type":"long"},
+        {"name":"modifier", "type":"int"},
+        {"name":"key", "type":"boolean"},
+        {"name":"nullable_addition", "type":"boolean", "default":false}
+      ]
+    }}], "default":null}
+  ]
+}

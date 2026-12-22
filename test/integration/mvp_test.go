@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
-	"sluice/internal/event"
+	"sluice/internal/avro"
 	"sluice/internal/sink"
 	"sluice/internal/snapshot"
 	"sluice/internal/source"
@@ -40,14 +40,16 @@ func TestMVP(t *testing.T) {
 	check(err)
 	defer producer.Close()
 	check(source.CreateTopics(ctx, producer, topic))
-	publish := source.Publisher(producer, event.JSON{})
+	codec, err := avro.New(ctx, "http://127.0.0.1:8081")
+	check(err)
+	publish := source.Publisher(producer, codec)
 	check(snapshot.Bootstrap(ctx, dsn, snapshot.Options{Batch: 2, Publish: publish}))
 	// First crash leaves only staged data. Second crash commits the first
 	// snapshot record. Group startup must resume at offset one.
 	killSink(t, ctx, topic, "before")
 	killSink(t, ctx, topic, "after")
 	w := sinkTestWriter(t, ctx, topic)
-	consumer := sink.Consumer{Writer: w, Brokers: []string{"127.0.0.1:9092"}, Codec: event.JSON{}, MaxRows: 500, MaxWait: 200 * time.Millisecond}
+	consumer := sink.Consumer{Writer: w, Brokers: []string{"127.0.0.1:9092"}, Codec: codec, MaxRows: 500, MaxWait: 200 * time.Millisecond}
 	c, start, err := source.Open(ctx, dsn, false)
 	check(err)
 	defer c.Close(ctx)

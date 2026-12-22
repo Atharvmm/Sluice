@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sluice/internal/avro"
+	"sluice/internal/contract"
 	"strings"
 	"syscall"
 	"time"
@@ -25,11 +27,32 @@ func main() {
 	columns := flag.String("columns", "id,value", "source columns")
 	batch := flag.Int("batch", 5000, "maximum rows per snapshot")
 	wait := flag.Duration("flush", 2*time.Second, "maximum broker fetch wait")
+	dir := flag.String("contracts", "contracts", "YAML contracts directory")
+	registry := flag.String("registry", "http://127.0.0.1:8081", "schema registry URL (empty selects JSON)")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	tables := strings.Split(*topics, ",")
+	contracts, err := contract.Load(*dir)
+	if err != nil {
+		log.Error("invalid contracts", "error", err)
+		os.Exit(1)
+	}
+	for _, topic := range tables {
+		if _, ok := contracts[topic]; !ok {
+			log.Error("missing contract", "table", topic)
+			os.Exit(1)
+		}
+	}
+	var codec event.Codec = event.JSON{}
+	if *registry != "" {
+		codec, err = avro.New(ctx, *registry)
+		if err != nil {
+			log.Error("registry", "error", err)
+			os.Exit(1)
+		}
+	}
 	results := make(chan error, len(tables))
 	for _, topic := range tables {
 		go func() {
@@ -37,8 +60,9 @@ func main() {
 			l, err := lake.New(setup, *catalog, *endpoint, *warehouse)
 			cancel()
 			if err == nil {
-				w := sink.Writer{Lake: l, Topic: topic, Columns: strings.Split(*columns, ",")}
-				consumer := sink.Consumer{Writer: w, Brokers: strings.Split(*brokers, ","), Codec: event.JSON{}, MaxRows: *batch, MaxWait: *wait}
+				policy := contracts[topic].Policy()
+				w := sink.Writer{Policy: &policy, Lake: l, Topic: topic, Columns: strings.Split(*columns, ",")}
+				consumer := sink.Consumer{Writer: w, PrimaryKey: contracts[topic].PrimaryKey, Brokers: strings.Split(*brokers, ","), Codec: codec, MaxRows: *batch, MaxWait: *wait}
 				err = consumer.Run(ctx)
 				l.Close()
 			}
@@ -52,7 +76,9 @@ func main() {
 	for range tables {
 		if err := <-results; err != nil && !errors.Is(err, context.Canceled) {
 			failed = true
-			stop()
+			if !errors.Is(err, sink.ErrPaused) {
+				stop()
+			}
 		}
 	}
 	if failed {

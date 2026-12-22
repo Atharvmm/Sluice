@@ -14,6 +14,8 @@ import (
 	"sluice/internal/evolution"
 )
 
+var ErrPolicy = errors.New("schema policy violation")
+
 const relationProperty = "sluice.relation"
 
 func matches(t *table.Table, e event.Event) bool {
@@ -53,7 +55,7 @@ func (l *Lake) Evolve(ctx context.Context, t *table.Table, e event.Event, p evol
 				}
 			}
 			if !found {
-				return nil, fmt.Errorf("configured column %s missing in initial relation", f.Name)
+				return nil, fmt.Errorf("%w: configured column %s missing in initial relation", ErrPolicy, f.Name)
 			}
 		}
 	}
@@ -66,7 +68,7 @@ func (l *Lake) Evolve(ctx context.Context, t *table.Table, e event.Event, p evol
 	}
 	delta, err := p.Diff(old, e.Columns)
 	if err != nil {
-		return nil, fmt.Errorf("schema policy %s: %w", e.Table, err)
+		return nil, fmt.Errorf("%w for %s: %w", ErrPolicy, e.Table, err)
 	}
 	// A historical TOAST marker stores the column name. Reusing that
 	// name for a different field ID would make old files ambiguous.
@@ -74,14 +76,14 @@ func (l *Lake) Evolve(ctx context.Context, t *table.Table, e event.Event, p evol
 		for _, f := range version.Fields() {
 			for _, name := range delta.Add {
 				if name == f.Name {
-					return nil, fmt.Errorf("historical field name %s cannot be reused", name)
+					return nil, fmt.Errorf("%w: historical field name %s cannot be reused", ErrPolicy, name)
 				}
 			}
 			for from, name := range delta.Rename {
 				if name == f.Name {
 					prior, ok := t.Schema().FindFieldByName(from)
 					if !ok || prior.ID != f.ID {
-						return nil, fmt.Errorf("ambiguous rename to %s", name)
+						return nil, fmt.Errorf("%w: ambiguous rename to %s", ErrPolicy, name)
 					}
 				}
 			}

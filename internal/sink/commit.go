@@ -158,6 +158,9 @@ func (w Writer) update(ctx context.Context, a Assignment, records []progress.Rec
 				policy = *w.Policy
 			}
 			tbl, last = w.Lake.Evolve(ctx, tbl, events[0], policy)
+			if errors.Is(last, lake.ErrPolicy) {
+				return zero, last
+			}
 			if last != nil {
 				continue
 			}

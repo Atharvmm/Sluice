@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
+	"sluice/internal/avro"
 	"sluice/internal/event"
 	"sluice/internal/lake"
 	"sluice/internal/progress"
@@ -52,7 +53,11 @@ func sinkOnce(t *testing.T, ctx context.Context, w sink.Writer) {
 		t.Fatal(err)
 	}
 	r := fetch.Records()[0]
-	e, err := (event.JSON{}).Decode(r.Value)
+	codec, err := avro.New(ctx, "http://127.0.0.1:8081")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := codec.Decode(r.Value)
 	if err != nil {
 		t.Fatal(err)
 	}

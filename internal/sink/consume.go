@@ -1,25 +1,28 @@
 package sink
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 	"sluice/internal/event"
+	"sluice/internal/lake"
 	"sluice/internal/progress"
+	"sluice/internal/source"
 )
 
 type Consumer struct {
-	Writer  Writer
-	Brokers []string
-	Codec   event.Codec
-	MaxRows int
-	MaxWait time.Duration
+	Writer     Writer
+	PrimaryKey []string
+	Brokers    []string
+	Codec      event.Codec
+	MaxRows    int
+	MaxWait    time.Duration
 }
 
 // Run uses one consumer group per table. Eager assignment plus blocking
@@ -72,6 +75,9 @@ func (c Consumer) Run(ctx context.Context) error {
 		return err
 	}
 	defer client.CloseAllowingRebalance()
+	if err := source.CreateTopics(ctx, client, topic+".dlq"); err != nil {
+		return err
+	}
 	for ctx.Err() == nil {
 		fetch := client.PollRecords(ctx, c.MaxRows)
 		if err := fetch.Err(); err != nil {
@@ -80,24 +86,67 @@ func (c Consumer) Run(ctx context.Context) error {
 		mu.Lock()
 		a := assignment
 		mu.Unlock()
-		records := make([]progress.Record, 0, fetch.NumRecords())
-		it := fetch.RecordIter()
-		for !it.Done() {
-			r := it.Next()
-			e, err := c.Codec.Decode(r.Value)
+		raw := fetch.Records()
+		for len(raw) > 0 {
+			first := raw[0]
+			e, err := decode(c.Codec, first)
 			if err != nil {
-				return fmt.Errorf("decode %s:%d:%d: %w", r.Topic, r.Partition, r.Offset, err)
+				if err := quarantine(ctx, client, first, "invalid envelope or key"); err != nil {
+					return err
+				}
+				if err := c.Writer.Commit(ctx, a, []progress.Record{{Partition: first.Partition, Offset: first.Offset, Quarantined: true}}); err != nil {
+					return err
+				}
+				raw = raw[1:]
+				continue
 			}
-			key, _, err := (event.JSON{}).Encode(e)
-			if err != nil || !bytes.Equal(key, r.Key) || e.Table != topic {
-				return fmt.Errorf("invalid table or key at %s:%d:%d", topic, r.Partition, r.Offset)
+			if !c.accepts(e) {
+				if err := quarantine(ctx, client, first, "contract primary key mismatch"); err != nil {
+					return err
+				}
+				return fmt.Errorf("%w: key mismatch for %s", ErrPaused, topic)
 			}
-			records = append(records, progress.Record{Partition: r.Partition, Offset: r.Offset, Event: e})
-		}
-		if err := c.Writer.Commit(ctx, a, records); err != nil {
-			return err
+			records := make([]progress.Record, 0, min(len(raw), 1024))
+			for i, r := range raw {
+				current := e
+				if i != 0 {
+					current, err = decode(c.Codec, r)
+					if err != nil || !c.accepts(current) || current.SchemaVersion != e.SchemaVersion || !slices.Equal(current.Columns, e.Columns) {
+						break
+					}
+				}
+				records = append(records, progress.Record{Partition: r.Partition, Offset: r.Offset, Event: current})
+			}
+			err = c.Writer.Commit(ctx, a, records)
+			if errors.Is(err, lake.ErrPolicy) {
+				for _, r := range raw[:len(records)] {
+					if cause := quarantine(ctx, client, r, err.Error()); cause != nil {
+						return cause
+					}
+				}
+				return fmt.Errorf("%w: %w", ErrPaused, err)
+			}
+			if err != nil {
+				return err
+			}
+			raw = raw[len(records):]
 		}
 		client.AllowRebalance()
 	}
 	return ctx.Err()
+}
+
+func (c Consumer) accepts(e event.Event) bool {
+	if len(c.PrimaryKey) == 0 || e.Op == "t" {
+		return true
+	}
+	if len(c.PrimaryKey) != len(e.Key) {
+		return false
+	}
+	for _, name := range c.PrimaryKey {
+		if e.Key[name] == nil {
+			return false
+		}
+	}
+	return true
 }

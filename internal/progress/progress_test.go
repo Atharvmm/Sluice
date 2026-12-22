@@ -105,3 +105,19 @@ func TestRejectCorruptProgress(t *testing.T) {
 		}
 	}
 }
+
+// SL-F16: a quarantined first record does not invent a WAL position.
+func TestPoisonAtOffsetZero(t *testing.T) {
+	s, out, err := (State{}).Plan([]Record{{Quarantined: true}})
+	if err != nil || len(out) != 0 || s.Next(0) != 1 {
+		t.Fatal(s, out, err)
+	}
+	restored, err := Parse("orders", s.Properties("orders"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out, err = restored.Plan([]Record{{Offset: 1, Event: event.Event{LSN: "0/1"}}})
+	if err != nil || len(out) != 1 {
+		t.Fatal(out, err)
+	}
+}
