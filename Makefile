@@ -39,3 +39,8 @@ test-snapshot:
 test-sink: up
 	@set -eu; . ./deploy/.env; export AWS_ACCESS_KEY_ID=sluice AWS_SECRET_ACCESS_KEY="$$MINIO_PASSWORD" AWS_REGION=us-east-1; \
 	go test -race -tags=integration -timeout 30m -count=1 -run TestSink -v ./test/integration
+
+.PHONY: test-mvp
+test-mvp: up
+	@set -eu; . ./deploy/.env; export AWS_ACCESS_KEY_ID=sluice AWS_SECRET_ACCESS_KEY="$$MINIO_PASSWORD" AWS_REGION=us-east-1; \
+	go test -race -tags=integration -count=1 -run TestMVP -v ./test/integration

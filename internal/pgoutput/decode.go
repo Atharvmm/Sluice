@@ -15,6 +15,8 @@ import (
 )
 
 type Message struct {
+	RelationID  uint32
+	Columns     []event.Column
 	Kind        byte
 	LSN, EndLSN uint64
 	XID         uint32
@@ -25,6 +27,7 @@ type Message struct {
 type relation struct {
 	table         string
 	columns, keys []string
+	descriptor    []event.Column
 }
 
 // Decoder owns the relation cache of one replication stream. Use a new instance
@@ -69,12 +72,17 @@ func (d *Decoder) Decode(data []byte) (Message, error) {
 			return Message{}, err
 		}
 		d.relations[id] = r
+		m.RelationID = id
+		m.Columns = r.descriptor
 	case 'I', 'U', 'D':
 		r, err := d.lookup(p.u32())
 		if err != nil {
 			return Message{}, err
 		}
 		m.Changes, err = r.changes(&p, m.Kind)
+		for i := range m.Changes {
+			m.Changes[i].Columns = r.descriptor
+		}
 		if err != nil {
 			return Message{}, fmt.Errorf("%s %c: %w", r.table, m.Kind, err)
 		}
@@ -88,7 +96,7 @@ func (d *Decoder) Decode(data []byte) (Message, error) {
 			if err != nil {
 				return Message{}, err
 			}
-			m.Changes = append(m.Changes, event.Event{Op: "t", Table: r.table, SchemaVersion: 1})
+			m.Changes = append(m.Changes, event.Event{Op: "t", Columns: r.descriptor, Table: r.table, SchemaVersion: 1})
 		}
 	case 'Y': // Type metadata, values remain text.
 		p.u32()
@@ -129,7 +137,8 @@ func (d *Decoder) readRelation(p *cursor) (relation, error) {
 	for range n {
 		flags := p.byte()
 		col := p.name()
-		p.take(8) // Type OID and modifier. S1 preserves PostgreSQL text.
+		oid, mod := p.u32(), int32(p.u32())
+		r.descriptor = append(r.descriptor, event.Column{Name: col, OID: oid, Modifier: mod, Key: flags == 1})
 		if p.err != nil {
 			return relation{}, p.err
 		}

@@ -10,7 +10,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
+	"sluice/internal/evolution"
 	"sluice/internal/pgoutput"
+	"strings"
 )
 
 const Slot = "sluice"
@@ -64,6 +66,32 @@ func ValidatePublication(ctx context.Context, conn *pgx.Conn) error {
 	if count == 0 {
 		return errors.New("empty or missing publication sluice")
 	}
+	fields, err := conn.Query(ctx, `SELECT p.schemaname||'.'||p.tablename||'.'||a.attname, a.atttypid
+ FROM pg_publication_tables p JOIN pg_namespace n ON p.schemaname=n.nspname
+ JOIN pg_class c ON c.relnamespace=n.oid AND c.relname=p.tablename
+ JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+ WHERE p.pubname=$1 ORDER BY 1`, Publication)
+	if err != nil {
+		return err
+	}
+	defer fields.Close()
+	var unsupported []string
+	for fields.Next() {
+		var column string
+		var oid uint32
+		if err := fields.Scan(&column, &oid); err != nil {
+			return err
+		}
+		if !evolution.Supported(oid) {
+			unsupported = append(unsupported, column)
+		}
+	}
+	if err := fields.Err(); err != nil {
+		return err
+	}
+	if len(unsupported) > 0 {
+		return fmt.Errorf("unsupported PostgreSQL columns: %s", strings.Join(unsupported, ", "))
+	}
 	return nil
 }
 
@@ -80,9 +108,14 @@ func LockStartup(ctx context.Context, db *pgx.Conn) error {
 	return nil
 }
 
+type Connection struct {
+	*pgconn.PgConn
+	dsn string
+}
+
 // Open validates the publication and refuses implicit slot recreation. Creating
 // a slot on an existing database intentionally omits history (stream-only mode).
-func Open(ctx context.Context, dsn string, init bool) (*pgconn.PgConn, uint64, error) {
+func Open(ctx context.Context, dsn string, init bool) (*Connection, uint64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	conn, err := pgx.Connect(ctx, dsn)
@@ -149,19 +182,26 @@ func Open(ctx context.Context, dsn string, init bool) (*pgconn.PgConn, uint64, e
 		c.Close(ctx)
 		return nil, 0, fmt.Errorf("start pgoutput: %w", err)
 	}
-	return c, uint64(start), nil
+	return &Connection{c, dsn}, uint64(start), nil
 }
 
 // Feedback is only sent by the reader. Never use the keepalive's server WAL
 // end as the local flush position, even when the server requests an immediate reply.
 // Until S6 adds a published heartbeat, unrelated WAL can accumulate during idle periods.
-func (s *Stream) Run(ctx context.Context, c *pgconn.PgConn) error {
+func (s *Stream) Run(ctx context.Context, c *Connection) error {
 	dec := pgoutput.New()
+	setup, cancel := context.WithTimeout(ctx, 10*time.Second)
+	metadata, err := pgx.Connect(setup, c.dsn)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("open relation metadata: %w", err)
+	}
+	defer metadata.Close(ctx)
 	s.feedback = func() error {
 		if err := c.Conn().SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
 			return err
 		}
-		if err := pglogrepl.SendStandbyStatusUpdate(ctx, c, pglogrepl.StandbyStatusUpdate{WALWritePosition: pglogrepl.LSN(s.Confirmed)}); err != nil {
+		if err := pglogrepl.SendStandbyStatusUpdate(ctx, c.PgConn, pglogrepl.StandbyStatusUpdate{WALWritePosition: pglogrepl.LSN(s.Confirmed)}); err != nil {
 			return fmt.Errorf("standby feedback: %w", err)
 		}
 		return c.Conn().SetWriteDeadline(time.Time{})
@@ -209,6 +249,11 @@ func (s *Stream) Run(ctx context.Context, c *pgconn.PgConn) error {
 				if err != nil {
 					return fmt.Errorf("decode at %s: %w", x.WALStart, err)
 				}
+				if msg.Kind == 'R' {
+					if err := annotateRelation(ctx, metadata, msg); err != nil {
+						return err
+					}
+				}
 				if err := s.Apply(ctx, msg); err != nil {
 					return err
 				}
@@ -220,4 +265,32 @@ func (s *Stream) Run(ctx context.Context, c *pgconn.PgConn) error {
 		}
 	}
 	return ctx.Err()
+}
+
+// pgoutput omits nullability and defaults. Fail closed if the current
+// catalog cannot prove the new field requires no historical backfill.
+func annotateRelation(ctx context.Context, db *pgx.Conn, msg pgoutput.Message) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	rows, err := db.Query(ctx, `SELECT attname,atttypid,atttypmod FROM pg_attribute
+ WHERE attrelid=$1 AND attnum>0 AND NOT attisdropped AND NOT attnotnull
+ AND NOT atthasdef AND NOT atthasmissing AND attgenerated=''`, msg.RelationID)
+	if err != nil {
+		return fmt.Errorf("inspect relation: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var oid uint32
+		var mod int32
+		if err := rows.Scan(&name, &oid, &mod); err != nil {
+			return err
+		}
+		for i, c := range msg.Columns {
+			if c.Name == name && c.OID == oid && c.Modifier == mod {
+				msg.Columns[i].NullableAddition = true
+			}
+		}
+	}
+	return rows.Err()
 }

@@ -105,7 +105,8 @@ func validateTable(tbl *table.Table, topic string, columns []string, spec iceber
 	if tbl.Properties()["sluice.topic"] != topic {
 		return fmt.Errorf("changelog does not belong to %s", topic)
 	}
-	if len(columns) == 0 {
+	if len(columns) == 0 || tbl.Properties()[relationProperty] != "" {
+		columns = nil
 		fields := tbl.Schema().Fields()
 		if len(fields) <= envelopeFields {
 			return fmt.Errorf("%s has no source columns", topic)

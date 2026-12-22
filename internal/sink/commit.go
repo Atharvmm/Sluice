@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/apache/iceberg-go"
+	"slices"
+	"sluice/internal/evolution"
 	"sluice/internal/lake"
 	"sluice/internal/progress"
 )
@@ -37,6 +39,7 @@ func (a Assignment) owns(owners map[int32]string, records []progress.Record) boo
 
 type Writer struct {
 	Lake         *lake.Lake
+	Policy       *evolution.Policy
 	Topic        string
 	Columns      []string
 	BeforeCommit func() error
@@ -50,8 +53,17 @@ func (w Writer) Commit(ctx context.Context, a Assignment, records []progress.Rec
 	if len(records) == 0 {
 		return nil
 	}
-	_, err := w.update(ctx, a, records)
-	return err
+	for len(records) > 0 {
+		end := 1
+		for end < len(records) && records[end].Event.SchemaVersion == records[0].Event.SchemaVersion && slices.Equal(records[end].Event.Columns, records[0].Event.Columns) {
+			end++
+		}
+		if _, err := w.update(ctx, a, records[:end]); err != nil {
+			return err
+		}
+		records = records[end:]
+	}
+	return nil
 }
 
 // Always reread authoritative metadata after conflicts or ambiguous responses.
@@ -138,6 +150,16 @@ func (w Writer) update(ctx context.Context, a Assignment, records []progress.Rec
 			}
 			if !advanced {
 				return state, nil
+			}
+		}
+		if len(events) > 0 {
+			policy := evolution.Default()
+			if w.Policy != nil {
+				policy = *w.Policy
+			}
+			tbl, last = w.Lake.Evolve(ctx, tbl, events[0], policy)
+			if last != nil {
+				continue
 			}
 		}
 		summary := next.Properties(w.Topic)

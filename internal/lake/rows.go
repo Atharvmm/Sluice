@@ -29,7 +29,7 @@ func buildReader(t *table.Table, events []event.Event) (array.RecordReader, erro
 	b := array.NewRecordBuilder(memory.NewGoAllocator(), schema)
 	defer b.Release()
 	for _, e := range events {
-		if e.Table != topic || e.SchemaVersion != 1 || e.Seq > math.MaxInt64 {
+		if e.Table != topic || !matches(t, e) || e.Seq > math.MaxInt64 {
 			return nil, fmt.Errorf("invalid table, schema version or sequence at %s", e.LSN)
 		}
 		for _, image := range []map[string]any{e.Key, e.Before, e.After} {

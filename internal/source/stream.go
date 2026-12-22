@@ -69,6 +69,7 @@ func (s *Stream) Apply(ctx context.Context, m pgoutput.Message) error {
 			if s.tx.Kind != 'B' {
 				return fmt.Errorf("change outside transaction")
 			}
+			e.SchemaVersion = event.Version(e.Columns)
 			e.TxID = s.tx.XID
 			e.TS = s.tx.Time.UTC()
 			e.LSN = pglogrepl.LSN(s.tx.LSN).String()

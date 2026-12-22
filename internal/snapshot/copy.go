@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -133,6 +134,12 @@ func (t copyTable) page(ctx context.Context, tx pgx.Tx, base event.Event, after 
 	}
 	defer rows.Close()
 	fields := rows.FieldDescriptions()
+	for _, field := range fields {
+		if field.DataTypeOID != 0 {
+			base.Columns = append(base.Columns, event.Column{Name: field.Name, OID: field.DataTypeOID, Modifier: field.TypeModifier, Key: slices.Contains(t.keys, field.Name)})
+		}
+	}
+	base.SchemaVersion = event.Version(base.Columns)
 	var batch []event.Event
 	next := make([]any, len(t.keys))
 	count, size := 0, 2 // array brackets

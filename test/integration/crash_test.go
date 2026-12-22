@@ -139,12 +139,7 @@ func TestSinkCrash(t *testing.T) {
 	}
 	for i := range n {
 		when := []string{"before", "after"}[i%2]
-		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSinkCrash$", "-test.v")
-		cmd.Env = append(os.Environ(), "SLUICE_KILL_TOPIC="+topic, "SLUICE_KILL_WHEN="+when)
-		out, err := cmd.CombinedOutput()
-		if err == nil || cmd.ProcessState.ExitCode() != -1 || !strings.Contains(string(out), "reached commit boundary") {
-			t.Fatalf("iteration %d: %v %s", i, err, out)
-		}
+		killSink(t, ctx, topic, when)
 		if when == "before" {
 			tab, err := w.Lake.Load(ctx, topic, nil)
 			if err != nil {
@@ -160,5 +155,15 @@ func TestSinkCrash(t *testing.T) {
 		if (i+1)%10 == 0 {
 			t.Log("verified kills", i+1)
 		}
+	}
+}
+
+func killSink(t *testing.T, ctx context.Context, topic, when string) {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSinkCrash$", "-test.v")
+	cmd.Env = append(os.Environ(), "SLUICE_KILL_TOPIC="+topic, "SLUICE_KILL_WHEN="+when)
+	out, err := cmd.CombinedOutput()
+	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != -1 || !strings.Contains(string(out), "reached commit boundary") {
+		t.Fatalf("kill %s: %v %s", when, err, out)
 	}
 }

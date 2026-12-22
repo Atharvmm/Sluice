@@ -8,6 +8,7 @@ import (
 )
 
 type Event struct {
+	Columns       []Column       `json:"columns,omitempty"`
 	Op            string         `json:"op"`
 	Table         string         `json:"table"`
 	LSN           string         `json:"lsn"`

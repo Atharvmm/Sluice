@@ -59,3 +59,18 @@ Run `make test-sink` for a short crash/restart check, `SLUICE_CHAOS_100=1 make t
 | --- | --- |
 | S3 backlog drain, one 20k-event run | 7,100 events/s |
 | Sustained throughput and commit-to-visibility freshness | Pending B1 |
+
+## Current state and reconciliation
+
+Run `make test-mvp` for the isolated end-to-end check. It creates a disposable PostgreSQL database, injects process kills during initial delivery, streams changes into a unique topic, evolves the schema and verifies Iceberg against PostgreSQL. The final check deliberately creates one missing row, one extra row and one changed value.
+
+With the source and sink running on the demo database and the same DATABASE_URL and AWS environment, run the following after writes settle.
+
+```sh
+go run ./cmd/maintenance -topics public.orders
+go run ./cmd/verify -topic public.orders
+```
+
+The maintenance command performs one merge pass. The verifier exits nonzero for any discrepancy or read failure. Run again after the sink catches up if writes are still in flight. DuckDB reads the current table independently. It compares all source columns including NULL and empty strings using a primary-key ordered scan. Keys in reports are hex-encoded PostgreSQL text, prefixed with v and separated by slashes.
+
+S4 permits nullable additions without defaults and safe numeric widening in a lossless text projection. Renames require explicit mappings. A dropped field, a new key or an addition requiring a historical backfill stops the affected write. Querying the live PostgreSQL catalog for nullability assumes DDL is retained until the corresponding Relation has been processed. Apply a fresh snapshot if schema history is unavailable.

@@ -1,7 +1,7 @@
 # Sluice checkpoint ledger
 
 **Resume here.** Design and gated S0–S8 implementation approved. Local commits and reviewed pushes authorized.
-S0 live round trip passed. S1 and S2 source checks passed. S3 passed. Next is S4.1. No release or benchmark yet.
+S0 live round trip passed. S1 and S2 source checks passed. S3 and S4 passed locally. Next is S5.1. The exploratory baseline is in docs/bench/RESULTS.md.
 Read AGENTS.md, this file, the applicable sections of SPEC.md and TEST_MATRIX.md, then inspect
 `git status --short --branch` and the working diff. Preserve unfinished work.
 Run the last recorded check before starting the first unchecked task whose dependencies passed.
@@ -50,10 +50,10 @@ Run the last recorded check before starting the first unchecked task whose depen
 
 ## S4 • MVP gate
 
-- [ ] S4.1 SL-F7 — merge only affected buckets with atomic watermark. Test late events, deletes, truncate and recovery.
-- [ ] S4.2 SL-F14 — independent DuckDB counts and per-key hashes. Detect injected missing, extra and changed rows.
-- [ ] S4.3 SL-F8 — evolve nullable additions and widening by ID, enforce rename/drop policy and reject unsupported changes.
-- [ ] S4.4 SL-F1–F8/F14/N1 — basic end-to-end chaos run with S-I1 through S-I5 checked after recovery.
+- [x] S4.1 SL-F7 — merge only affected buckets with atomic watermark. Test late events, deletes, truncate and recovery.
+- [x] S4.2 SL-F14 — independent DuckDB counts and per-key hashes. Detect injected missing, extra and changed rows.
+- [x] S4.3 SL-F8 — evolve nullable additions and widening by ID, enforce rename/drop policy and reject unsupported changes.
+- [x] S4.4 SL-F1–F8/F14/N1 — basic end-to-end chaos run with S-I1 through S-I5 checked after recovery.
 
 ## S5 • contracts
 
@@ -102,3 +102,8 @@ Run the last recorded check before starting the first unchecked task whose depen
   2. Reject gaps and suppress repeated source tuples under the ordered single-partition demo contract.
   3. Stage Parquet, then conditionally commit data, owner generation, offsets and source positions against the pinned head. Reload on conflicts.
 - SL-F6 • SLUICE_CHAOS_100=1 sink integration passed twice, most recently with pre-recovery offset assertions, generation fencing and the catalog SQLite WAL configuration. This is the S3 deterministic kill suite. S7 mixed-fault schedules remain pending.
+- S4 (SL-F7/F8/F14) • codex/s4-current. Implemented the copy-on-write merge, schema registration and independent verifier. Resume checks with make test lint test-snapshot test-mvp test-chaos, then go vet -tags=integration ./... and go build ./cmd/....
+  1. Pin the current table before loading changelog ancestry. Read incremental append tasks in snapshot windows and order events by numeric WAL position and sequence.
+  2. Evolve Iceberg fields by ID. Commit the changed rows with their watermark. A split primary-key move retrieves unchanged fields from the old key's history.
+  3. Compare quiescent source and lake rows by primary key and hash, separately checking the changelog identities and progress history.
+- S4 gate passed locally. Race tests, lint, snapshot suite, make test-mvp (two actual sink kills plus injected reconciliation differences), make test-chaos, recorded WAL, mixed Kafka workload, lost slot checks, integration vet and CLI builds passed. Remote CI status has not been verified.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"sluice/internal/source"
+	"strings"
 	"testing"
 	"time"
 
@@ -271,5 +272,20 @@ func TestSnapshotGuards(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("recreated lost bootstrap slot")
+	}
+}
+
+// SL-F2/F8: reject unsupported source data before a slot can retain WAL.
+func TestSnapshotUnsupportedTypes(t *testing.T) {
+	ctx, db, dsn := snapshotDB(t)
+	if _, err := db.Exec(ctx, "ALTER TABLE orders ADD COLUMN photo bytea, ADD COLUMN location point"); err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := source.Open(ctx, dsn, true)
+	if c != nil {
+		c.Close(ctx)
+	}
+	if err == nil || !strings.Contains(err.Error(), "orders.photo") || !strings.Contains(err.Error(), "orders.location") {
+		t.Fatalf("missing columns: %v", err)
 	}
 }
