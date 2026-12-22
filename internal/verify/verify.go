@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 
+	"sluice/internal/contract"
 	"strings"
 	"time"
 
@@ -36,7 +37,7 @@ type row struct {
 
 // Compare streams rows ordered by the encoded primary key, retaining at most one
 // row from each side at a time. Both engines hash identical UTF-8 hex encodings.
-func Compare(ctx context.Context, db *pgx.Conn, topic, metadataURI, endpoint string) (Report, error) {
+func Compare(ctx context.Context, db *pgx.Conn, topic, metadataURI, endpoint string, masks ...contract.Mask) (Report, error) {
 	if db == nil {
 		return Report{}, fmt.Errorf("nil PostgreSQL connection")
 	}
@@ -56,7 +57,8 @@ func Compare(ctx context.Context, db *pgx.Conn, topic, metadataURI, endpoint str
 	if err != nil {
 		return Report{}, err
 	}
-	pgExpr := encodedColumns(cols, "t", false, false)
+	cols = (contract.Contract{PII: masks}).Visible(cols)
+	pgExpr := encodedColumns(cols, "t", false, false, masks...)
 	pgKey := encodedColumns(keys, "t", true, false)
 	pRows, err := db.Query(ctx, "SELECT ("+pgKey+") COLLATE \"C\" AS sluice_key,"+pgExpr+" FROM "+quote(schema)+"."+quote(table)+" AS t ORDER BY 1")
 	if err != nil {
@@ -199,11 +201,16 @@ func columnsAndKeys(ctx context.Context, db *pgx.Conn, schema, table string) ([]
 	}
 	return cols, keys, nil
 }
-func encodedColumns(cols []string, alias string, key bool, duck bool) string {
+func encodedColumns(cols []string, alias string, key bool, duck bool, masks ...contract.Mask) string {
 	parts := make([]string, len(cols))
 	for i, c := range cols {
 		q := alias + "." + quote(c)
 		enc := "encode(convert_to(format('%s'," + q + "),'UTF8'),'hex')"
+		for _, mask := range masks {
+			if mask.Column == c && mask.Action == "hash" {
+				enc = "encode(convert_to(encode(sha256(convert_to(format('%s'," + q + "),'UTF8')),'hex'),'UTF8'),'hex')"
+			}
+		}
 		if duck {
 			enc = "lower(hex(" + q + "::varchar))"
 		}

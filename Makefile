@@ -28,7 +28,8 @@ spike: up
 test-source:
 	SLUICE_MILLION=1 SLUICE_LARGE=1 GOMEMLIMIT=320MiB go test -race -tags=integration -count=1 -timeout=35m -v -run 'Test(Recorded|LostReplicationSlot|KafkaPerKeyOrder|LargeTransaction|SourceRestart)' ./test/integration
 
-test-chaos: test-sink
+test-chaos: test-sink test-operations
+	go test -race -count=1 ./test/chaos
 	go test -race -tags=integration -count=1 -run TestSourceRestart ./test/integration
 
 .PHONY: test-snapshot
@@ -54,3 +55,20 @@ test-contracts: up
 test-maintenance: up
 	@set -eu; . ./deploy/.env; export AWS_ACCESS_KEY_ID=sluice AWS_SECRET_ACCESS_KEY="$$MINIO_PASSWORD" AWS_REGION=us-east-1; \
 	go test -race -tags=integration -count=1 -run TestMaintenance -v ./test/integration
+
+.PHONY: test-operations
+test-operations: up
+	@set -eu; . ./deploy/.env; export AWS_ACCESS_KEY_ID=sluice AWS_SECRET_ACCESS_KEY="$$MINIO_PASSWORD" AWS_REGION=us-east-1; \
+	go test -race -tags=integration -timeout 45m -count=1 -run 'Test(MaskFiles|SeededRecovery|Rebuild)' -v ./test/integration
+
+.PHONY: observe test-faults
+observe:
+	$(COMPOSE) -f deploy/observability/compose.yaml up -d --wait
+
+test-faults:
+	SLUICE_NETWORK=1 SLUICE_KRAFT=1 go test -race -count=1 -tags=integration -timeout 12m -run 'Test(IcebergRESTProxyFaultRecovery|KafkaKRaft)' -v ./test/integration
+	sh test/chaos/services.sh
+
+.PHONY: test-alerts
+test-alerts:
+	docker run --rm --network none -v "$(CURDIR)/deploy/observability:/rules:ro" -w /rules --entrypoint /bin/promtool prom/prometheus:v3.5.0 test rules rules.test.yml

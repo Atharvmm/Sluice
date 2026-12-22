@@ -25,7 +25,7 @@ The spike checks a single commit. See the sink section for crash tests and the e
 Use Docker with the testcontainers socket mapped into the reaper. On Colima set `export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` in addition to DOCKER_HOST above.
 
 - `make test-source` creates disposable PostgreSQL and Redpanda containers. It exercises the recorded WAL fixture, source crash replay, one million audited mutations, and a separate two-million-row transaction with a counting publisher.
-- `make test-chaos` covers sink crashes and the source crash after Kafka acknowledgement and before WAL confirmation. The full seeded suite comes later.
+- `make test-chaos` covers sink crashes and the source crash after Kafka acknowledgement and before WAL confirmation. Set SLUICE_CHAOS_100=1 for all 100 seeded live cases.
 - The stream-only source reads `DATABASE_URL`, `KAFKA_BROKERS` (default 127.0.0.1:9092), publication `sluice` and slot `sluice`. Use `go run ./cmd/loadgen -n 0` with DATABASE_URL set on an empty demo database, then create the publication with `CREATE PUBLICATION sluice FOR TABLE orders, order_items, products, price_history`. Start `go run ./cmd/source -init-slot` once, wait for the slot and then run `go run ./cmd/loadgen -n 1200` in a second shell. Restart without the flag.
 - This mode captures future changes only. If the slot or required WAL disappears, stop consumers, preserve the old generation for comparison, and rebuild from a consistent snapshot in a new generation. Creating a new stream-only slot cannot repair missing history. Monitor retained WAL, including during idle periods, and configure max_slot_wal_keep_size according to available source disk.
 
@@ -51,7 +51,7 @@ export AWS_ACCESS_KEY_ID=sluice AWS_SECRET_ACCESS_KEY="$MINIO_PASSWORD" AWS_REGI
 go run ./cmd/sink
 ```
 
-The demo uses one non-compacted, single-partition Kafka topic per table and a fixed schema of id and value. Run `go run ./cmd/sink -h` for endpoint, column, batch and timing options. Preserve topic identity, partition count and group generations. Replacing a topic or resetting a group requires a coordinated rebuild. Use a single producer per slot. Individual records must fit the 900,000-byte source budget.
+The demo uses one non-compacted, single-partition Kafka topic per table and initial columns id and value. Run `go run ./cmd/sink -h` for endpoint, column, batch and timing options. Preserve topic identity, partition count and group generations. Replacing a topic or resetting a group requires a coordinated rebuild. Use a single producer per slot. Individual records must fit the 900,000-byte source budget.
 
 Run `make test-sink` for a short crash/restart check, `SLUICE_CHAOS_100=1 make test-sink` for 100 alternating kills, or `SLUICE_BASELINE=1 make test-sink` for the [first baseline](docs/bench/RESULTS.md). These create unique local tables and topics. Uncommitted files from injected crashes remain in MinIO until cleanup.
 
@@ -88,3 +88,20 @@ The source checks Kafka end offsets against committed Iceberg progress and pause
 Maintenance is opt-in beyond the default merge. Run `go run ./cmd/maintenance -compact-bytes 67108864 -expire 168h -orphan-age 72h` to compact small changelog files, merge, expire old snapshots, and report eligible orphan data files. Add `-remove-orphans` only after checking retention requirements. Cleanup only considers Parquet objects under each table's own data directory. It excludes all retained snapshots and requires at least a day of grace. The Java catalog accepts one expired snapshot ID per update, so large backlogs can take multiple runs. Keep enough history for readers, recovery and any split primary-key moves.
 
 Historical changes remain in the append-only changelog even after current rows are deleted. Expiring snapshots does not remove data still referenced by changelog files. Use a separate retention and deletion policy for sensitive data.
+
+## Monitoring and recovery
+
+Source and sink expose OpenTelemetry metrics at `/metrics` on loopback ports 9101 and 9102 respectively. To scrape host processes from a trusted Docker network, bind each `-metrics` listener to an address reachable from that network. Use the correct host gateway for your Docker VM. Keep the unauthenticated endpoints private. Export a unique GRAFANA_PASSWORD and run `make observe` for the [dashboard and alerts](deploy/observability). Prometheus uses port 9090 and Grafana uses 3000. WAL retention is slot-wide, repeated for each topic. Backlog sampling follows the source gate and stops when that gate is disabled. Histograms sample the last event of each acknowledged batch. The 30 s freshness alert uses the demo contracts' common SLO and needs traffic to fire.
+
+Set `pii: [{column: email, action: hash}, {column: address, action: drop}]` on a table with those columns. Keys cannot be masked. The source removes dropped fields and computes SHA-256 over UTF-8 PostgreSQL text before Kafka. Nulls stay null. This deterministic digest allows matching and may be guessed for low-entropy values. Protect the source staging schema. The consumer checks digest shape, field absence and a mask policy ID carried in Kafka headers and pinned in the changelog summary. It cannot establish provenance. Restrict Kafka writers and use a fresh generation when introducing masking to previously unmasked data. Plan for pre-existing snapshots, broker history and backups separately.
+
+With the same AWS credentials as the sink and DATABASE_URL for snapshot mode, choose a new target for each recovery point.
+
+```sh
+go run ./cmd/rebuild -source public.orders -target restore.orders_v1 -mode kafka
+go run ./cmd/rebuild -source public.orders -target restore.orders_v2 -mode snapshot
+```
+
+Kafka mode requires a retained, contiguous partition starting at zero. Snapshot mode reads one repeatable-read transaction and leaves the active slot unchanged. Each reserves a separate topic, stages records, seals the topic ID, count and contract, then materializes its own tables. Retry a sealed target with identical arguments. Use a new name after failure before sealing. Verify the returned metadata before cutover. Neither command changes the live stream.
+
+Run `make test-operations` for masking, rebuild and live sink recovery. Replay a single failure with `SLUICE_SEED=42 make test-operations`. Keep failed seeds in test/chaos. The independent in-memory schedules exercise the planner and row replay. Live seeded cases compare changelog and current rows to generated fixtures after a SIGKILL, including duplicate delivery. Additional isolated service faults use `sh test/chaos/services.sh` with alternate ports and disposable volumes.

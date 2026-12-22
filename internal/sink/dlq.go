@@ -16,6 +16,11 @@ var ErrPaused = errors.New("table paused")
 
 func decode(codec event.Codec, r *kgo.Record) (event.Event, error) {
 	e, err := codec.Decode(r.Value)
+	for _, h := range r.Headers {
+		if h.Key == event.MaskHeader {
+			e.MaskPolicy = string(h.Value)
+		}
+	}
 	if err != nil {
 		return event.Event{}, err
 	}

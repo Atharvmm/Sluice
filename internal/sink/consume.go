@@ -19,6 +19,7 @@ import (
 type Consumer struct {
 	Writer     Writer
 	PrimaryKey []string
+	Check      func(event.Event) error
 	Brokers    []string
 	Codec      event.Codec
 	MaxRows    int
@@ -101,10 +102,10 @@ func (c Consumer) Run(ctx context.Context) error {
 				continue
 			}
 			if !c.accepts(e) {
-				if err := quarantine(ctx, client, first, "contract primary key mismatch"); err != nil {
+				if err := quarantine(ctx, client, first, "contract key or mask mismatch"); err != nil {
 					return err
 				}
-				return fmt.Errorf("%w: key mismatch for %s", ErrPaused, topic)
+				return fmt.Errorf("%w: key or mask mismatch for %s", ErrPaused, topic)
 			}
 			records := make([]progress.Record, 0, min(len(raw), 1024))
 			for i, r := range raw {
@@ -137,6 +138,9 @@ func (c Consumer) Run(ctx context.Context) error {
 }
 
 func (c Consumer) accepts(e event.Event) bool {
+	if c.Check != nil && c.Check(e) != nil {
+		return false
+	}
 	if len(c.PrimaryKey) == 0 || e.Op == "t" {
 		return true
 	}

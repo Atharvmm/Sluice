@@ -180,7 +180,11 @@ func encodeRecords(codec event.Codec, rows []event.Event) ([]*kgo.Record, error)
 		if len(key)+len(value)+128 > 900000 {
 			return nil, fmt.Errorf("record exceeds 900000 byte producer budget at %s/%d", e.LSN, e.Seq)
 		}
-		records = append(records, &kgo.Record{Topic: e.Table, Key: key, Value: value, Partition: 0})
+		record := &kgo.Record{Topic: e.Table, Key: key, Value: value, Partition: 0}
+		if e.MaskPolicy != "" {
+			record.Headers = []kgo.RecordHeader{{Key: event.MaskHeader, Value: []byte(e.MaskPolicy)}}
+		}
+		records = append(records, record)
 	}
 	return records, nil
 }

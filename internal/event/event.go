@@ -7,7 +7,11 @@ import (
 	"time"
 )
 
+const MaskHeader = "sluice.mask"
+
 type Event struct {
+	// Carried in Kafka headers to keep legacy Avro schema IDs readable.
+	MaskPolicy    string         `json:"-"`
 	Columns       []Column       `json:"columns,omitempty"`
 	Op            string         `json:"op"`
 	Table         string         `json:"table"`

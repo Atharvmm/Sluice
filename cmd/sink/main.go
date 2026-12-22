@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"sluice/internal/avro"
 	"sluice/internal/contract"
+	"sluice/internal/observe"
 	"strings"
 	"syscall"
 	"time"
@@ -29,10 +30,16 @@ func main() {
 	wait := flag.Duration("flush", 2*time.Second, "maximum broker fetch wait")
 	dir := flag.String("contracts", "contracts", "YAML contracts directory")
 	registry := flag.String("registry", "http://127.0.0.1:8081", "schema registry URL (empty selects JSON)")
+	addr := flag.String("metrics", "127.0.0.1:9102", "Prometheus listen address")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	metrics, err := observe.Serve(ctx, *addr)
+	if err != nil {
+		log.Error("metrics", "error", err)
+		os.Exit(1)
+	}
 	tables := strings.Split(*topics, ",")
 	contracts, err := contract.Load(*dir)
 	if err != nil {
@@ -61,8 +68,11 @@ func main() {
 			cancel()
 			if err == nil {
 				policy := contracts[topic].Policy()
-				w := sink.Writer{Policy: &policy, Lake: l, Topic: topic, Columns: strings.Split(*columns, ",")}
-				consumer := sink.Consumer{Writer: w, PrimaryKey: contracts[topic].PrimaryKey, Brokers: strings.Split(*brokers, ","), Codec: codec, MaxRows: *batch, MaxWait: *wait}
+				w := sink.Writer{MaskPolicy: contracts[topic].MaskID(), Policy: &policy, Lake: l, Topic: topic, Columns: contracts[topic].Visible(strings.Split(*columns, ",")), Observed: func(e event.Event, n int, d time.Duration) {
+					metrics.Committed(ctx, topic, n, e.TS, d)
+					log.Info("snapshot committed", "table", topic, "lsn", e.LSN, "rows", n, "duration", d)
+				}}
+				consumer := sink.Consumer{Writer: w, Check: contracts[topic].CheckMasked, PrimaryKey: contracts[topic].PrimaryKey, Brokers: strings.Split(*brokers, ","), Codec: codec, MaxRows: *batch, MaxWait: *wait}
 				err = consumer.Run(ctx)
 				l.Close()
 			}

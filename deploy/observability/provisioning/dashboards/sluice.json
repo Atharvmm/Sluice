@@ -1,0 +1,14 @@
+{
+  "uid": "sluice-cdc",
+  "title": "Sluice CDC health",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {"id": 1, "title": "Source lag (records)", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "targets": [{"expr": "sluice_source_lag_records", "legendFormat": "{{table}}"}]},
+    {"id": 2, "title": "Retained WAL bytes", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "targets": [{"expr": "sluice_source_lag_wal_bytes", "legendFormat": "{{table}}"}]},
+    {"id": 3, "title": "Publish and commit rates", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}, "targets": [{"expr": "sum by (table) (rate(sluice_events_published_total[1m]))", "legendFormat": "published {{table}}"}, {"expr": "sum by (table) (rate(sluice_events_committed_total[1m]))", "legendFormat": "committed {{table}}"}]},
+    {"id": 4, "title": "Freshness and commit latency", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}, "targets": [{"expr": "histogram_quantile(0.95, sum by (le,table) (rate(sluice_freshness_seconds_bucket[5m])))", "legendFormat": "freshness {{table}}"}, {"expr": "histogram_quantile(0.95, sum by (le,table) (rate(sluice_commit_latency_seconds_bucket[5m])))", "legendFormat": "commit p95 {{table}}"}]}
+  ]
+}

@@ -1,11 +1,16 @@
 name: Sluice
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * *'
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -17,13 +22,28 @@ jobs:
           curl -fsSL --retry 3 -o duckdb.zip https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb_cli-linux-amd64.zip
           unzip duckdb.zip -d "$RUNNER_TEMP/duckdb"
           echo "$RUNNER_TEMP/duckdb" >> "$GITHUB_PATH"
-      - run: duckdb :memory: 'INSTALL httpfs; INSTALL iceberg;'
+      - run: |
+          duckdb :memory: 'INSTALL httpfs; INSTALL iceberg;'
+      - run: make test-alerts
       - run: make spike
       - run: make test-snapshot
       - run: make test-sink
       - run: make test-mvp
       - run: make test-contracts
       - run: make test-maintenance
+      - name: Check rebuild, masking and seeded crash recovery
+        env:
+          SLUICE_CHAOS_100: ${{ github.event_name == 'schedule' && '1' || '0' }}
+        run: |
+          set -o pipefail
+          make test-operations | tee "$RUNNER_TEMP/seeds.log"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failing-schedules
+          path: ${{ runner.temp }}/seeds.log
       - run: go test -race -tags=integration -run "Test(Recorded|LostReplicationSlot|KafkaPerKeyOrder|SourceRestart)" ./test/integration
       - if: always()
         run: make down
+      - if: github.event_name == 'schedule'
+        run: make test-faults

@@ -50,7 +50,7 @@ func (g *Gate) Wait(ctx context.Context, heartbeat func() error) error {
 }
 
 // Backlog uses committed Iceberg offsets. Broker group offsets are advisory.
-func Backlog(ctx context.Context, admin *kadm.Client, l *lake.Lake, topics []string) (int64, error) {
+func Backlog(ctx context.Context, admin *kadm.Client, l *lake.Lake, topics []string, report ...func(string, int64)) (int64, error) {
 	ends, err := admin.ListEndOffsets(ctx, topics...)
 	if err != nil {
 		return 0, err
@@ -62,6 +62,9 @@ func Backlog(ctx context.Context, admin *kadm.Client, l *lake.Lake, topics []str
 			return 0, fmt.Errorf("end offset missing for %s: %v", topic, end.Err)
 		}
 		if end.Offset == 0 {
+			for _, f := range report {
+				f(topic, 0)
+			}
 			continue
 		}
 		t, err := l.Load(ctx, topic, nil)
@@ -79,6 +82,12 @@ func Backlog(ctx context.Context, admin *kadm.Client, l *lake.Lake, topics []str
 				return 0, err
 			}
 			next = state.Next(0)
+		}
+		if next > end.Offset {
+			return 0, fmt.Errorf("broker behind Iceberg for %s", topic)
+		}
+		for _, f := range report {
+			f(topic, end.Offset-next)
 		}
 		worst = max(worst, end.Offset-next)
 	}

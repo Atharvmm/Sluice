@@ -10,6 +10,7 @@ import (
 
 	"github.com/apache/iceberg-go"
 	"slices"
+	"sluice/internal/event"
 	"sluice/internal/evolution"
 	"sluice/internal/lake"
 	"sluice/internal/progress"
@@ -38,12 +39,14 @@ func (a Assignment) owns(owners map[int32]string, records []progress.Record) boo
 }
 
 type Writer struct {
+	MaskPolicy   string
 	Lake         *lake.Lake
 	Policy       *evolution.Policy
 	Topic        string
 	Columns      []string
 	BeforeCommit func() error
 	AfterCommit  func() error
+	Observed     func(event.Event, int, time.Duration)
 }
 
 func (w Writer) Claim(ctx context.Context, a Assignment) (progress.State, error) {
@@ -69,6 +72,7 @@ func (w Writer) Commit(ctx context.Context, a Assignment, records []progress.Rec
 // Always reread authoritative metadata after conflicts or ambiguous responses.
 // An acquisition may not overwrite a claim made by someone else during a retry.
 func (w Writer) update(ctx context.Context, a Assignment, records []progress.Record) (progress.State, error) {
+	started := time.Now()
 	var zero progress.State
 	if a.ID == "" || len(a.Partitions) == 0 {
 		return zero, errors.New("empty assignment")
@@ -98,6 +102,9 @@ func (w Writer) update(ctx context.Context, a Assignment, records []progress.Rec
 				return zero, errors.New("missing Iceberg summary")
 			}
 			props = snap.Summary.Properties
+			if props[event.MaskHeader] != w.MaskPolicy {
+				return zero, fmt.Errorf("%w: changed mask policy requires rebuild", ErrPaused)
+			}
 			if err := json.Unmarshal([]byte(props["sluice.generations"]), &generations); err != nil || generations == nil {
 				return zero, errors.New("invalid ownership generation")
 			}
@@ -166,6 +173,9 @@ func (w Writer) update(ctx context.Context, a Assignment, records []progress.Rec
 			}
 		}
 		summary := next.Properties(w.Topic)
+		if w.MaskPolicy != "" {
+			summary[event.MaskHeader] = w.MaskPolicy
+		}
 		encoded, err := json.Marshal(owners)
 		if err != nil {
 			return zero, err
@@ -183,6 +193,9 @@ func (w Writer) update(ctx context.Context, a Assignment, records []progress.Rec
 		_, last = w.Lake.Append(ctx, tbl, events, summary, before)
 		if last != nil {
 			continue
+		}
+		if len(events) > 0 && w.Observed != nil {
+			w.Observed(events[len(events)-1], len(events), time.Since(started))
 		}
 		if records != nil && w.AfterCommit != nil {
 			if err := w.AfterCommit(); err != nil {

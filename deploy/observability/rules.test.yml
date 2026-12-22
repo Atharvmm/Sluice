@@ -1,0 +1,18 @@
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'sluice_freshness_seconds_bucket{table="public.orders",le="30"}'
+        values: '0+0x24'
+      - series: 'sluice_freshness_seconds_bucket{table="public.orders",le="60"}'
+        values: '0+1x24'
+      - series: 'sluice_freshness_seconds_bucket{table="public.orders",le="+Inf"}'
+        values: '0+1x24'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SluiceFreshnessStale
+        exp_alerts:
+          - exp_labels: {severity: warning, table: public.orders}
+            exp_annotations:
+              summary: "Sluice table freshness exceeds 30 seconds"

@@ -1,0 +1,15 @@
+groups:
+  - name: sluice
+    rules:
+      - alert: SluiceFreshnessStale
+        expr: histogram_quantile(0.95, sum by (le, table) (rate(sluice_freshness_seconds_bucket[5m]))) > 30
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "Sluice table freshness exceeds 30 seconds"
+      - alert: SluiceSlotLagHigh
+        expr: sluice_source_lag_wal_bytes > 1073741824
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Sluice source slot retains over 1 GiB of WAL"

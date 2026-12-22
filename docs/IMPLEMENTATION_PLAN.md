@@ -1,7 +1,7 @@
 # Sluice checkpoint ledger
 
 **Resume here.** Design and gated S0–S8 implementation approved. Local commits and reviewed pushes authorized.
-S0 live round trip passed. S1 and S2 source checks passed. S3 and S4 passed locally. S5 passed locally. S6 passed locally. Next is S7.1. The exploratory baseline is in docs/bench/RESULTS.md.
+S0 live round trip passed. S1 and S2 source checks passed. S3 and S4 passed locally. S5 passed locally. S6 passed locally. S7 passed locally. Next is S8.1. The exploratory baseline is in docs/bench/RESULTS.md.
 Read AGENTS.md, this file, the applicable sections of SPEC.md and TEST_MATRIX.md, then inspect
 `git status --short --branch` and the working diff. Preserve unfinished work.
 Run the last recorded check before starting the first unchecked task whose dependencies passed.
@@ -69,10 +69,10 @@ Run the last recorded check before starting the first unchecked task whose depen
 
 ## S7 • operational gate
 
-- [ ] S7.1 SL-F13 — Prometheus, OpenTelemetry, Grafana, correlated logs and freshness/lag alerts.
-- [ ] S7.2 SL-F12 — rebuild twice from offset zero and from fresh bootstrap. Compare current state and applicable history.
-- [ ] S7.3 SL-F15 — verify masking and dropping across files, keys, logs and failure paths.
-- [ ] S7.4 SL-N1/N4 — nightly 100 seeded schedules, retain failed seeds, measure recovery and verify all invariants. Exercise Kafka KRaft.
+- [x] S7.1 SL-F13 — Prometheus, OpenTelemetry, Grafana, correlated logs and freshness/lag alerts.
+- [x] S7.2 SL-F12 — rebuild twice from offset zero and from fresh bootstrap. Compare current state and applicable history.
+- [x] S7.3 SL-F15 — verify masking and dropping across files, keys, logs and failure paths.
+- [x] S7.4 SL-N1/N4 — nightly 100 seeded schedules, retain failed seeds, measure recovery and verify all invariants. Exercise Kafka KRaft.
 
 ## S8 • reproducibility and delivery
 
@@ -117,3 +117,9 @@ Run the last recorded check before starting the first unchecked task whose depen
   2. Rewrite small files in their partition with the original Sluice properties. Merge before expiring history.
   3. Pin each expiry to a fully merged table head. Scan retained file references before considering old orphan objects.
 - S6 checks passed locally with make test lint test-maintenance test-mvp test-chaos, vet and CLI builds. Tested 10k rows under a seven-second stall with a five-second WAL sender timeout. Live cleanup only used dry run. Alerts belong to S7.1.
+- S7 (SL-F12/F13/F15/N1/N4) • codex/s7-operations. Source and sink CLIs, contract masking, verification, rebuild, monitoring and fault suites.
+  1. Mask both row images before Kafka and validate replay against the mask policy. PostgreSQL independently computes the expected hashes.
+  2. Seal a new topic generation before materializing a rebuild. Rerunning the same sealed target resumes its original data.
+  3. Expose bounded table labels and measure backlog, retention and acknowledged batches. Compare independent fixture rows after each sink kill.
+- Local checks passed with make test lint test-chaos test-mvp, integration vet, CLI builds and SLUICE_CHAOS_100=1 make test-operations (134.083 s including masking and rebuild). The seeded live cases use fixture inserts, replay and commit-boundary kills. Separate model tests cover mixed events. Additional faults run independently of the seeded cases. Isolated service restart to verified one-row readback took 7 s for MinIO, 5 s for REST, 12 s for Redpanda and 8 s for PostgreSQL in one run. These are smoke tests outside B5 load.
+- KRaft 3.9.1 pause and hard restart with exact offsets passed, as did Toxiproxy delay, partition and REST restart, and make test-alerts. Nightly workflow is staged on the milestone branch. GitHub's current default branch is codex/s0-spike. The schedule needs the workflow on the default branch. Historical S0–S6 workflow parsing failed, so only local results apply to those checkpoints.

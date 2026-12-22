@@ -91,11 +91,15 @@ func publishFixture(ctx context.Context, topic string, n int) error {
 // expected data is derived from the deterministic workload, not the sink.
 func checkChangelog(t *testing.T, ctx context.Context, w sink.Writer, n int) {
 	t.Helper()
+	checkChangelogAt(t, ctx, w, n, n)
+}
+func checkChangelogAt(t *testing.T, ctx context.Context, w sink.Writer, n, offset int) {
+	t.Helper()
 	tbl, err := w.Lake.Load(ctx, w.Topic, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("%s:0:%d", w.Topic, n)
+	want := fmt.Sprintf("%s:0:%d", w.Topic, offset)
 	if got := tbl.CurrentSnapshot().Summary.Properties["sluice.offsets"]; got != want {
 		t.Fatalf("offsets %q want %q", got, want)
 	}
