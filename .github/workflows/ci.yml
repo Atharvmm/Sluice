@@ -19,8 +19,10 @@ jobs:
       - run: make test lint
       - name: Install DuckDB CLI for SL-F14
         run: |
-          curl -fsSL --retry 3 -o duckdb.zip https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb_cli-linux-amd64.zip
-          unzip duckdb.zip -d "$RUNNER_TEMP/duckdb"
+          curl -fsSL --retry 3 -o duckdb.tar.gz https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-amd64.tar.gz
+          echo "b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca  duckdb.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/duckdb"
+          tar -xzf duckdb.tar.gz -C "$RUNNER_TEMP/duckdb"
           echo "$RUNNER_TEMP/duckdb" >> "$GITHUB_PATH"
       - run: |
           duckdb :memory: 'INSTALL httpfs; INSTALL iceberg;'
@@ -44,6 +46,6 @@ jobs:
           path: ${{ runner.temp }}/seeds.log
       - run: go test -race -tags=integration -run "Test(Recorded|LostReplicationSlot|KafkaPerKeyOrder|SourceRestart)" ./test/integration
       - if: always()
-        run: make down
+        run: if test -f deploy/.env; then make down; fi
       - if: github.event_name == 'schedule'
         run: make test-faults
