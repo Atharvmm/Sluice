@@ -2,6 +2,7 @@ package pgoutput
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -130,5 +131,18 @@ func TestSLF2MalformedRelationCannotReplaceKey(t *testing.T) {
 	}
 	if got := decodeOK(t, d, "I"+oid+"N"+one+"n").Changes[0].Table; got != "public.orders" {
 		t.Fatal(got)
+	}
+}
+
+// SL-F11: transactional heartbeat metadata emits no user-table change.
+func TestLogicalHeartbeat(t *testing.T) {
+	d := New()
+	valid := "M\x01" + strings.Repeat("\x00", 8) + "sluice\x00" + oid + "x"
+	m := decodeOK(t, d, valid)
+	if len(m.Changes) != 0 {
+		t.Fatal(m)
+	}
+	if _, err := d.Decode([]byte(valid[:len(valid)-1])); err == nil {
+		t.Fatal("truncated message")
 	}
 }

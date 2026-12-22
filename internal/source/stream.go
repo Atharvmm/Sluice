@@ -13,6 +13,7 @@ import (
 )
 
 type Stream struct {
+	Gate         *Gate
 	Batch        int
 	Publish      func(context.Context, []event.Event) error
 	Confirmed    uint64
@@ -98,6 +99,9 @@ func (s *Stream) Apply(ctx context.Context, m pgoutput.Message) error {
 func (s *Stream) flush(ctx context.Context) error {
 	if len(s.pending) == 0 {
 		return nil
+	}
+	if err := s.Gate.Wait(ctx, s.feedback); err != nil {
+		return err
 	}
 	if err := s.publishBatch(ctx); err != nil {
 		return fmt.Errorf("publish tx %d: %w", s.tx.XID, err)

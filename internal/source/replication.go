@@ -177,7 +177,7 @@ func Open(ctx context.Context, dsn string, init bool) (*Connection, uint64, erro
 	if err != nil {
 		return nil, 0, err
 	}
-	err = pglogrepl.StartReplication(ctx, c, Slot, start, pglogrepl.StartReplicationOptions{Mode: pglogrepl.LogicalReplication, PluginArgs: []string{"proto_version '1'", "publication_names 'sluice'"}})
+	err = pglogrepl.StartReplication(ctx, c, Slot, start, pglogrepl.StartReplicationOptions{Mode: pglogrepl.LogicalReplication, PluginArgs: []string{"proto_version '1'", "publication_names 'sluice'", "messages 'true'"}})
 	if err != nil {
 		c.Close(ctx)
 		return nil, 0, fmt.Errorf("start pgoutput: %w", err)
@@ -187,7 +187,7 @@ func Open(ctx context.Context, dsn string, init bool) (*Connection, uint64, erro
 
 // Feedback is only sent by the reader. Never use the keepalive's server WAL
 // end as the local flush position, even when the server requests an immediate reply.
-// Until S6 adds a published heartbeat, unrelated WAL can accumulate during idle periods.
+// A periodic transactional logical message releases idle WAL without inventing a row.
 func (s *Stream) Run(ctx context.Context, c *Connection) error {
 	dec := pgoutput.New()
 	setup, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -208,12 +208,22 @@ func (s *Stream) Run(ctx context.Context, c *Connection) error {
 	}
 	defer func() { s.feedback = nil }()
 	next := time.Now()
+	heartbeat := next.Add(15 * time.Second)
 	for ctx.Err() == nil {
 		if !time.Now().Before(next) {
 			if err := s.feedback(); err != nil {
 				return err
 			}
 			next = time.Now().Add(feedbackInterval)
+			if !time.Now().Before(heartbeat) && s.tx.Kind == 0 {
+				beat, cancel := context.WithTimeout(ctx, 5*time.Second)
+				_, err := metadata.Exec(beat, "SELECT pg_logical_emit_message(true,'sluice','idle')")
+				cancel()
+				if err != nil {
+					return fmt.Errorf("emit idle WAL heartbeat: %w", err)
+				}
+				heartbeat = time.Now().Add(15 * time.Second)
+			}
 		}
 		read, cancel := context.WithDeadline(ctx, next)
 		raw, err := c.ReceiveMessage(read)

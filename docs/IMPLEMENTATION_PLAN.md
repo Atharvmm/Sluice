@@ -1,7 +1,7 @@
 # Sluice checkpoint ledger
 
 **Resume here.** Design and gated S0–S8 implementation approved. Local commits and reviewed pushes authorized.
-S0 live round trip passed. S1 and S2 source checks passed. S3 and S4 passed locally. S5 passed locally. Next is S6.1. The exploratory baseline is in docs/bench/RESULTS.md.
+S0 live round trip passed. S1 and S2 source checks passed. S3 and S4 passed locally. S5 passed locally. S6 passed locally. Next is S7.1. The exploratory baseline is in docs/bench/RESULTS.md.
 Read AGENTS.md, this file, the applicable sections of SPEC.md and TEST_MATRIX.md, then inspect
 `git status --short --branch` and the working diff. Preserve unfinished work.
 Run the last recorded check before starting the first unchecked task whose dependencies passed.
@@ -63,9 +63,9 @@ Run the last recorded check before starting the first unchecked task whose depen
 
 ## S6 • maintenance and flow control
 
-- [ ] S6.1 SL-F10 — compact concurrently with commits and preserve progress. Measure file sizes.
-- [ ] S6.2 SL-F10 — expire snapshots and safely collect unreferenced files. Verify retention boundaries.
-- [ ] S6.3 SL-F11/N5 — bound backlog and memory with slow sink, preserve slot heartbeat and alert on lag.
+- [x] S6.1 SL-F10 — compact concurrently with commits and preserve progress. Measure file sizes.
+- [x] S6.2 SL-F10 — expire snapshots and safely collect unreferenced files. Verify retention boundaries.
+- [x] S6.3 SL-F11/N5 — bound backlog and memory with slow sink, preserve slot heartbeat and alert on lag.
 
 ## S7 • operational gate
 
@@ -112,3 +112,8 @@ Run the last recorded check before starting the first unchecked task whose depen
   2. Register the generic Avro envelope and retain deterministic JSON key bytes. Resolve table evolution using the full relation metadata.
   3. Acknowledge poison diagnostics before advancing offsets. Incompatible schema changes pause only the affected table with its offset unchanged.
 - S5 verification passed locally with make test lint test-contracts test-mvp test-chaos, integration vet and CLI builds. PII contracts fail closed at source startup until S7 masking.
+- S6 (SL-F10/F11) • codex/s6-maintenance. Added compaction, expiry, orphan discovery and opt-in removal, idle heartbeats and backlog throttling. The live maintenance test uses isolated tables and a dry-run orphan scan.
+  1. Compare Kafka end offsets to Iceberg progress and keep sending the last safe feedback under backpressure.
+  2. Rewrite small files in their partition with the original Sluice properties. Merge before expiring history.
+  3. Pin each expiry to a fully merged table head. Scan retained file references before considering old orphan objects.
+- S6 checks passed locally with make test lint test-maintenance test-mvp test-chaos, vet and CLI builds. Tested 10k rows under a seven-second stall with a five-second WAL sender timeout. Live cleanup only used dry run. Alerts belong to S7.1.

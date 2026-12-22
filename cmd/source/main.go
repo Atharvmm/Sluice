@@ -17,8 +17,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"sluice/internal/event"
+	"sluice/internal/lake"
 	"sluice/internal/snapshot"
 	"sluice/internal/source"
 )
@@ -28,16 +30,18 @@ func main() {
 	bootstrap := flag.Bool("snapshot", false, "capture or resume a consistent initial snapshot, then stream")
 	dir := flag.String("contracts", "contracts", "per-table YAML directory")
 	registry := flag.String("registry", "http://127.0.0.1:8081", "schema registry URL (empty selects JSON)")
+	high := flag.Int64("max-backlog", 100000, "pause at this many pending Kafka records per table, 0 disables")
+	catalog := flag.String("catalog", "http://127.0.0.1:8181", "Iceberg REST catalog for lag checks")
 	flag.Parse()
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("table", "*", "lsn", "startup")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *initSlot, *bootstrap, *dir, *registry); err != nil && !errors.Is(err, context.Canceled) {
+	if err := run(ctx, *initSlot, *bootstrap, *dir, *registry, *catalog, *high); err != nil && !errors.Is(err, context.Canceled) {
 		logger.Error("source stopped", "error", err)
 		os.Exit(1)
 	}
 }
-func run(ctx context.Context, initSlot, bootstrap bool, dir, registry string) error {
+func run(ctx context.Context, initSlot, bootstrap bool, dir, registry, catalog string, high int64) error {
 	tables, err := contract.Load(dir)
 	if err != nil {
 		return err
@@ -70,8 +74,24 @@ func run(ctx context.Context, initSlot, bootstrap bool, dir, registry string) er
 			return err
 		}
 	}
+	var gate *source.Gate
+	if high > 0 {
+		l, err := lake.New(ctx, catalog, "http://127.0.0.1:9000", "s3://warehouse/")
+		if err != nil {
+			return err
+		}
+		defer l.Close()
+		admin := kadm.NewClient(k)
+		gate = &source.Gate{High: high, Read: func(ctx context.Context) (int64, error) { return source.Backlog(ctx, admin, l, names) }}
+	}
+	publish := source.Publisher(k, codec)
 	if bootstrap {
-		if err := snapshot.Bootstrap(ctx, os.Getenv("DATABASE_URL"), snapshot.Options{Batch: 2048, Publish: source.Publisher(k, codec)}); err != nil {
+		if err := snapshot.Bootstrap(ctx, os.Getenv("DATABASE_URL"), snapshot.Options{Batch: 2048, Publish: func(ctx context.Context, rows []event.Event) error {
+			if err := gate.Wait(ctx, nil); err != nil {
+				return err
+			}
+			return publish(ctx, rows)
+		}}); err != nil {
 			return err
 		}
 	}
@@ -84,7 +104,7 @@ func run(ctx context.Context, initSlot, bootstrap bool, dir, registry string) er
 		defer cancel()
 		c.Close(closeCtx)
 	}()
-	s := source.Stream{Batch: 2048, Confirmed: start, Publish: source.Publisher(k, codec)}
+	s := source.Stream{Gate: gate, Batch: 2048, Confirmed: start, Publish: publish}
 	return s.Run(ctx, c)
 }
 

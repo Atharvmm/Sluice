@@ -14,3 +14,4 @@
 - SL-F7 — Stale schema synchronization could reverse a newer rename before ancestry was checked. A regression test reproduced this. Pin current state first, verify the changelog lineage and publish schema changes with their own snapshot fence.
 - SL-F7/N5 — The first split-key TOAST fallback loaded and rewrote all history. The replacement follows the previous key backwards one snapshot at a time. A test verifies the unrelated bucket stays untouched.
 - SL-F9 — The draft validation queried key ordinality but still compared physical column order. Indexed the contract key by PostgreSQL ordinal and added a live reversed composite primary key with an included non-key column.
+- SL-F10 — Hadoop catalog tests passed, but REST rejected multiple snapshot IDs in one removal update. The server log identified the one-ID constraint. Expiry now processes one eligible snapshot at a time with a pinned head. A live test checks actual snapshot reduction and DuckDB readback.

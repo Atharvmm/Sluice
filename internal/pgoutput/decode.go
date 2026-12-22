@@ -98,6 +98,13 @@ func (d *Decoder) Decode(data []byte) (Message, error) {
 			}
 			m.Changes = append(m.Changes, event.Event{Op: "t", Columns: r.descriptor, Table: r.table, SchemaVersion: 1})
 		}
+	case 'M':
+		if p.byte() > 1 {
+			return Message{}, fmt.Errorf("invalid logical message flags")
+		}
+		p.u64()
+		p.name()
+		p.take(int(p.u32()))
 	case 'Y': // Type metadata, values remain text.
 		p.u32()
 		p.name()
