@@ -11,8 +11,13 @@ x-worker: &worker
     AWS_REGION: us-east-1
 services:
   postgres:
-    volumes:
-      - ./init.sql:/docker-entrypoint-initdb.d/sluice.sql:ro
+    image: sluice-postgres:local
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: deploy/postgres.Dockerfile
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U sluice -d sluice"]
   source:
     pull_policy: build
     <<: *worker

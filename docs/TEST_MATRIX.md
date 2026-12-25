@@ -70,3 +70,5 @@ The low-rate minimum file size is a tuning target after the baseline. A timed fl
 | make bench | SL-N2–N6 reduced end-to-end rehearsal |
 | SLUICE_BENCH=full make bench | SL-N2–N6 three full repetitions |
 | make bench-capacity | SL-N3 additional sustained runs with 6k/s offered |
+
+The B5 history comparison checks distinct event identities and operation counts against the transactional ledger, then compares all current rows. It cannot identify two different historical events with swapped payloads and the same final projection. The separate recorded-WAL oracle and seeded changelog comparisons check payloads and ordering independently. Recovery durations include health checks and quiescent reconciliation.

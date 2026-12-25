@@ -19,3 +19,7 @@ Local host used for development and smoke tests was an Apple M4, 16 GiB RAM, mac
 Laptop data describe this workload and configuration. The targets in SPEC.md remain hypotheses until a complete series is recorded.
 
 The driver gives each measured point a fresh Go process. The B1-1000 invocation also produces B6. Completed cases are marked .ok and incomplete logs are marked .pending. To resume an interrupted run with the same code and hardware, set SLUICE_BENCH_DIR to the printed relative directory and repeat the original command. Start a new directory if parameters or code changed.
+
+For the separate SL-N3 capacity test, `make bench-capacity` repeats the B1 workload at 6,000 offered events/s three times. The extra 20% headroom allows a measured 5,000 events/s even when the final partial batch takes time to drain. Report these measurements separately from the original 5k/s point.
+
+The benchmark profile had 32 GiB of virtual disk. Classify per-process ps readings as pre-fault observations, and the combined Go high-water mark as a sample taken before the later merge and verification stages. The B5 timer ends at the first matching current-state comparison after a marker. It does not prove sustained recovery at the offered rate. Longer query time on the growing table can increase this duration. A shortfall against the recovery target still counts as a miss.

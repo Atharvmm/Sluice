@@ -77,7 +77,7 @@ Run the last recorded check before starting the first unchecked task whose depen
 ## S8 • reproducibility and delivery
 
 - [ ] S8.1 SL-N2–N6 — make bench B1–B6, independent heartbeat poller, 60 s warm-up, three or more runs, median and spread in docs/bench and README.
-- [ ] S8.2 SL-F6/F14/N6 — clean-clone quickstart and make demo, two-minute crash GIF, architecture and commit diagrams, limitations and recovery runbook.
+- [x] S8.2 SL-F6/F14/N6 — clean-clone quickstart and make demo, two-minute crash GIF, architecture and commit diagrams, limitations and recovery runbook.
 - [ ] S8.3 SL-N1–N6 — verify CI evidence, ADRs 1–11, correction log, design and bug articles, measured resume bullet and release checklist. Track external actions separately.
 
 ## Handoff log
@@ -128,3 +128,4 @@ Run the last recorded check before starting the first unchecked task whose depen
   2. Kill each of six components during pgbench input. Check the committed SQL ledger and independent history counts after each recovery.
   3. Persist per-case logs, then report median and range. Render the demonstration only from a passing process-kill test.
 - S8 local run. The reduced suite passed. Full measurements use Colima profile sluice-bench (3 CPUs, 5 GiB RAM, 32 GiB disk). Check bin/bench-full-K43EOI/*.ok and the running process before resuming. With DOCKER_HOST=unix://$HOME/.colima/sluice-bench/docker.sock and TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock exported, use SLUICE_BENCH=full SLUICE_BENCH_DIR=bin/bench-full-K43EOI make bench. Two complete repetitions and 3-B1 through 3-B2 survived a usage interruption. The next invocation skipped every passing case and resumed at 3-B3. Keep the original profile's services stopped during this run because both use the same loopback ports.
+- S8.2 verification. `make demo` ran the live MVP test. The SIGKILL checkpoints read actual next offsets 0 and 1 and the verifier found all three injected discrepancies. TestPackagedPlayback decoded nine GIF frames over 120 seconds. A separate local clone of 0d55723 uncovered the macOS bind mount failure. After packaging init.sql in the PostgreSQL image, make pipeline in that clone verified all four source tables and a second pass verified a live update. The rehearsals remapped host ports to avoid an active benchmark. No external release has been performed.
