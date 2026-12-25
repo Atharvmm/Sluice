@@ -1,7 +1,7 @@
 # Sluice checkpoint ledger
 
 **Resume here.** Design and gated S0–S8 implementation approved. Local commits and reviewed pushes authorized.
-S0 live round trip passed. S1 and S2 source checks passed. S3 and S4 passed locally. S5 passed locally. S6 passed locally. S7 passed locally. Next is S8.1. The exploratory baseline is in docs/bench/RESULTS.md.
+S0–S8 implementation and local checks are complete on codex/s8-delivery. See [measurements](bench/RESULTS.md) for the broker recovery shortfall and memory sampling limits. The next review is the [release checklist](RELEASE.md). The default branch still points to the spike. No merge, release or external submission has been made.
 Read AGENTS.md, this file, the applicable sections of SPEC.md and TEST_MATRIX.md, then inspect
 `git status --short --branch` and the working diff. Preserve unfinished work.
 Run the last recorded check before starting the first unchecked task whose dependencies passed.
@@ -76,9 +76,9 @@ Run the last recorded check before starting the first unchecked task whose depen
 
 ## S8 • reproducibility and delivery
 
-- [ ] S8.1 SL-N2–N6 — make bench B1–B6, independent heartbeat poller, 60 s warm-up, three or more runs, median and spread in docs/bench and README.
+- [x] S8.1 SL-N2–N6 — make bench B1–B6, independent heartbeat poller, 60 s warm-up, three or more runs, median and spread in docs/bench and README.
 - [x] S8.2 SL-F6/F14/N6 — clean-clone quickstart and make demo, two-minute crash GIF, architecture and commit diagrams, limitations and recovery runbook.
-- [ ] S8.3 SL-N1–N6 — verify CI evidence, ADRs 1–11, correction log, design and bug articles, measured resume bullet and release checklist. Track external actions separately.
+- [x] S8.3 SL-N1–N6 — verify CI evidence, ADRs 1–11, correction log, design and bug articles, measured resume bullet and release checklist. Track external actions separately.
 
 ## Handoff log
 
@@ -129,3 +129,8 @@ Run the last recorded check before starting the first unchecked task whose depen
   3. Persist per-case logs, then report median and range. Render the demonstration only from a passing process-kill test.
 - S8 local run. The reduced suite passed. Full measurements use Colima profile sluice-bench (3 CPUs, 5 GiB RAM, 32 GiB disk). Check bin/bench-full-K43EOI/*.ok and the running process before resuming. With DOCKER_HOST=unix://$HOME/.colima/sluice-bench/docker.sock and TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock exported, use SLUICE_BENCH=full SLUICE_BENCH_DIR=bin/bench-full-K43EOI make bench. Two complete repetitions and 3-B1 through 3-B2 survived a usage interruption. The next invocation skipped every passing case and resumed at 3-B3. Keep the original profile's services stopped during this run because both use the same loopback ports.
 - S8.2 verification. `make demo` ran the live MVP test. The SIGKILL checkpoints read actual next offsets 0 and 1 and the verifier found all three injected discrepancies. TestPackagedPlayback decoded nine GIF frames over 120 seconds. A separate local clone of 0d55723 uncovered the macOS bind mount failure. After packaging init.sql in the PostgreSQL image, make pipeline in that clone verified all four source tables and a second pass verified a live update. The rehearsals remapped host ports to avoid an active benchmark. No external release has been performed.
+- S8.1 completed. The resumed invocation finished all 21 case invocations across three repetitions including B6 alongside B1-1000. It passed all ledger and row comparisons after 18 kills. [Results](bench/RESULTS.md) include the two 30 s broker recovery misses. No full B1–B6 rerun is needed to resume this checkpoint.
+- S8.2 complete on 04de603. A [clean-checkout workflow](https://github.com/Atharvmm/Sluice/actions/runs/51726807873) passed on 0d55723 and [the packaging fix](https://github.com/Atharvmm/Sluice/actions/runs/51727476778) also passed. These include the race suite, lint, alert fixture, smoke, snapshot, sink, demo, contract, maintenance, operations, Kafka and source recovery checks. Hosted nightly execution remains dependent on the default branch.
+
+- S8.3 evidence. Three independent 6k/s capacity trials passed, with 5,981.73/s median through the last commit. Individual observations and aggregates for all cases are in docs/bench. The eleven ADRs, design and incident drafts, CI references, measured résumé bullet and candidate upstream report are available for owner review.
+- The principal follow-up is broker recovery under load. Two B5 runs exceeded 30 seconds through verification. Separate service readiness, offset catch-up and merge timings before optimizing. Verify peak memory during merge and recovery before claiming a whole-process bound.

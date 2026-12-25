@@ -76,10 +76,22 @@ The demo uses one non-compacted, single-partition Kafka topic per table and init
 
 Run `make test-sink` for a short crash/restart check, `SLUICE_CHAOS_100=1 make test-sink` for 100 alternating kills, or `SLUICE_BASELINE=1 make test-sink` for the [first baseline](docs/bench/RESULTS.md). These create unique local tables and topics. Uncommitted files from injected crashes remain in MinIO until cleanup.
 
-| Scope | Result |
-| --- | --- |
-| S3 backlog drain, one 20k-event run | 7,100 events/s |
-| Sustained throughput and commit-to-visibility freshness | Pending B1 |
+### Benchmark highlights
+
+Three full repetitions on a laptop with a 3 vCPU, 5 GiB local Docker guest. [All B1–B6 results and limitations](docs/bench/RESULTS.md) include the earlier 20k-event exploratory baseline.
+
+| Measurement | Median | Range |
+| --- | ---: | ---: |
+| Heartbeat p95 at 2,000 offered events/s | 1.43 s | 1.22–2.02 s |
+| Committed rate at 5,000 offered events/s | 4,989/s | 4,978–4,989/s |
+| Committed rate at 6,000 offered events/s | 5,982/s | 5,981–5,984/s |
+| 10 million row snapshot publication | 25,102/s | 18,669–26,411/s |
+| Drain after 30 s at 50k/s | 5.21 s | 1.08–17.18 s |
+| Broker restart through verified current rows | 32 s | 24–33 s |
+| Changelog files before compaction | 397 | 370–398 |
+| Changelog files after compaction | 1 | 1–1 |
+
+All 18 loaded component restarts passed the current-row and history checks. Two of three broker runs missed the 30-second recovery target. Heartbeat visibility measures a separate changelog stream. The later current-state merge took a median 38.62 seconds at 2k/s for the accumulated warm-up and measured data. The memory samples do not establish an upper bound across every process and phase.
 
 ## Current state and reconciliation
 
