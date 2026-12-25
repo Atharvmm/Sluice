@@ -20,11 +20,16 @@ import (
 	"sluice/internal/snapshot"
 )
 
-func snapshotDB(t *testing.T) (context.Context, *pgx.Conn, string) {
+func snapshotDB(t *testing.T, opts ...tc.ContainerCustomizer) (context.Context, *pgx.Conn, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	t.Cleanup(cancel)
-	pg, err := postgres.Run(ctx, "postgres:17.6-alpine", postgres.WithPassword(rand.Text()), tc.WithCmd("postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=8", "-c", "max_wal_senders=8"), postgres.BasicWaitStrategies())
+	defaults := []tc.ContainerCustomizer{
+		postgres.WithPassword(rand.Text()),
+		tc.WithCmd("postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=8", "-c", "max_wal_senders=8"),
+		postgres.BasicWaitStrategies(),
+	}
+	pg, err := postgres.Run(ctx, "postgres:17.6-alpine", append(defaults, opts...)...)
 	tc.CleanupContainer(t, pg)
 	if err != nil {
 		t.Fatal(err)

@@ -29,7 +29,7 @@ cleanup() {
   for name in loadgen source sink maintenance rebuild verify; do if [ -f "$work/$name" ]; then unlink "$work/$name"; fi; done
 }
 trap cleanup EXIT
-go build -o "$work/" ./cmd/...
+go build -o "$work/" ./cmd/loadgen ./cmd/source ./cmd/sink ./cmd/maintenance ./cmd/verify
 stack up -d --wait --wait-timeout 180
 sql() { stack exec -T postgres psql -U sluice -v ON_ERROR_STOP=1 -c "$1"; }
 "$work/loadgen" -n 0
@@ -58,17 +58,49 @@ check() {
   exit 1
 }
 check
-for component in minio iceberg-rest redpanda postgres; do
+components="minio iceberg-rest redpanda postgres"
+warm=0
+case "${SLUICE_BENCH:-}" in
+  smoke) warm=2 ;;
+  full) warm=60 ;;
+esac
+if [ "$warm" -gt 0 ]; then
+  components="source sink $components"
+  sql "CREATE TABLE benchmark_ledger(id bigserial PRIMARY KEY)"
+  stack exec -T postgres sh -c 'cat > /tmp/mixed.sql' < test/bench/mixed.sql
+fi
+markers=0
+for component in $components; do
+  if [ "$warm" -gt 0 ]; then
+    stack exec -T postgres pgbench -U sluice --random-seed=42 -n -R 20 -T "$((warm+3))" -f /tmp/mixed.sql sluice >"$work/load.log" 2>&1 &
+    load=$!
+    for second in $(seq 1 "$warm"); do
+      LC_ALL=C ps -p "$source_pid" -o rss=,pcpu= >> "$work/source-$component.stats"
+      LC_ALL=C ps -p "$sink_pid" -o rss=,pcpu= >> "$work/sink-$component.stats"
+      sleep 1
+    done
+    kill -0 "$load"
+  fi
   start=$(date +%s)
-  stack kill -s SIGKILL "$component"
-  if [ "$component" != postgres ]; then
-    sql "UPDATE orders SET value='$component' WHERE id=1"
+  case "$component" in
+    source) kill -9 "$source_pid"; wait "$source_pid" || true; workers ;;
+    sink) kill -9 "$sink_pid"; wait "$sink_pid" || true; workers ;;
+    *) stack kill -s SIGKILL "$component"
+       stack start "$component"
+       stack up -d --wait --wait-timeout 120 ;;
+  esac
+  if [ "$warm" -gt 0 ]; then
+    if ! wait "$load" && [ "$component" != postgres ]; then cat "$work/load.log"; exit 1; fi
   fi
-  stack start "$component"
-  stack up -d --wait --wait-timeout 120
-  if [ "$component" = postgres ]; then
-    sql "UPDATE orders SET value='$component' WHERE id=1"
-  fi
+  sql "UPDATE orders SET value='$component' WHERE id=1"
+  markers=$((markers+1))
   check
-  echo "$component verified after $(($(date +%s)-start)) seconds"
+  elapsed=$(($(date +%s)-start))
+  echo "$component verified after $elapsed seconds"
+  if [ "$warm" -gt 0 ]; then
+    batches=$(stack exec -T postgres psql -U sluice -Atc 'SELECT count(*) FROM benchmark_ledger')
+    python3 test/bench/check.py "$batches" "$markers"
+    python3 test/bench/process.py "$work" "$component"
+    printf 'BENCH {"case":"B5-%s","recovery_s":%s,"cumulative_events":%s}\n' "$component" "$elapsed" "$((100*batches+markers+1))"
+  fi
 done

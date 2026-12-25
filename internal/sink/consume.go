@@ -69,6 +69,9 @@ func (c Consumer) Run(ctx context.Context) error {
 		return offsets, nil
 	}
 	client, err := kgo.NewClient(kgo.SeedBrokers(c.Brokers...), kgo.ConsumerGroup("sluice."+topic), kgo.ConsumeTopics(topic),
+		// Bound failover after a hard kill. franz-go heartbeats independently
+		// while PollRecords processing is fenced against rebalances.
+		kgo.SessionTimeout(12*time.Second), kgo.HeartbeatInterval(3*time.Second),
 		kgo.Balancers(kgo.RangeBalancer()), kgo.BlockRebalanceOnPoll(), kgo.DisableAutoCommit(), kgo.OnPartitionsAssigned(assigned), kgo.AdjustFetchOffsetsFn(adjust),
 		kgo.ConsumeResetOffset(kgo.NoResetOffset()), kgo.FetchMaxBytes(8<<20), kgo.FetchMaxPartitionBytes(8<<20),
 		kgo.FetchMinBytes(1<<20), kgo.FetchMaxWait(c.MaxWait))
@@ -91,6 +94,9 @@ func (c Consumer) Run(ctx context.Context) error {
 		for len(raw) > 0 {
 			first := raw[0]
 			e, err := decode(c.Codec, first)
+			if errors.Is(err, event.ErrRegistryUnavailable) {
+				return err
+			}
 			if err != nil {
 				if err := quarantine(ctx, client, first, "invalid envelope or key"); err != nil {
 					return err

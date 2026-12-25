@@ -1,0 +1,40 @@
+x-worker: &worker
+  image: sluice-worker:local
+  pull_policy: never
+  restart: on-failure
+  cpus: 1
+  mem_limit: 512m
+  environment: &storage
+    GOMEMLIMIT: 340MiB
+    AWS_ACCESS_KEY_ID: sluice
+    AWS_SECRET_ACCESS_KEY: ${MINIO_PASSWORD:?missing local credentials}
+    AWS_REGION: us-east-1
+services:
+  postgres:
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/sluice.sql:ro
+  source:
+    pull_policy: build
+    <<: *worker
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment:
+      <<: *storage
+      DATABASE_URL: postgres://sluice:${POSTGRES_PASSWORD:?missing local credentials}@postgres:5432/sluice
+      KAFKA_BROKERS: redpanda:29092
+    depends_on:
+      postgres: {condition: service_healthy}
+      durable-broker: {condition: service_completed_successfully}
+      iceberg-rest: {condition: service_started}
+    ports: ["127.0.0.1:9101:9101"]
+    command: ["source","-snapshot","-catalog","http://iceberg-rest:8181","-endpoint","http://minio:9000","-registry","http://redpanda:8081","-metrics",":9101"]
+  sink:
+    <<: *worker
+    depends_on: [source]
+    ports: ["127.0.0.1:9102:9102"]
+    command: ["sink","-catalog","http://iceberg-rest:8181","-endpoint","http://minio:9000","-registry","http://redpanda:8081","-brokers","redpanda:29092","-metrics",":9102"]
+  maintenance:
+    <<: *worker
+    depends_on: [sink]
+    command: ["/bin/sh","-c","while true; do maintenance -catalog http://iceberg-rest:8181 -endpoint http://minio:9000; sleep 15; done"]

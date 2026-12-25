@@ -2,23 +2,44 @@
 
 Sluice is a Go project for replicating PostgreSQL changes through Kafka into Iceberg. The source snapshots tables and streams WAL to a sink that commits Parquet files and Kafka offsets in one Iceberg snapshot. Milestones and remaining work are tracked in the [checkpoint ledger](docs/IMPLEMENTATION_PLAN.md).
 
-## Run the local spike
+[![CI](https://github.com/Atharvmm/Sluice/actions/workflows/ci.yml/badge.svg?branch=codex%2Fs8-delivery)](https://github.com/Atharvmm/Sluice/actions/workflows/ci.yml)
 
-Use Go with automatic toolchain selection, Docker with Compose, OpenSSL, curl and DuckDB CLI with its httpfs and iceberg extensions. Tested on macOS ARM64 with Go 1.27.5 and DuckDB 2.0.1. On this machine select the isolated VM with `export DOCKER_HOST="unix://$HOME/.colima/sluice/docker.sock"` after `colima start --profile sluice --memory 5 --cpu 3 --disk 24 --activate=false`. Other Docker hosts can use their default context.
+```mermaid
+flowchart LR
+  PG[(PostgreSQL)] -->|snapshot and WAL| Source
+  Source -->|Avro| Broker[(Redpanda)]
+  Broker --> Sink
+  Sink -->|Parquet and offsets| Log[(Iceberg changelog)]
+  Log --> Maintenance --> Current[(Iceberg current)]
+  Current --> DuckDB
+  PG --> DuckDB
+```
+
+## Three-command quickstart
+
+Use Go with automatic toolchain selection, Docker with Compose v2.20 or newer, Make, OpenSSL, curl and DuckDB CLI with its httpfs and iceberg extensions. Tested on macOS ARM64 with Go 1.27.5 and DuckDB 2.0.1. On this machine select the isolated VM with `export DOCKER_HOST="unix://$HOME/.colima/sluice/docker.sock"` after `colima start --profile sluice --memory 5 --cpu 3 --disk 24 --activate=false`. Also export `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` when using Colima. Other Docker hosts can use their default context.
 
 ```sh
 duckdb :memory: 'INSTALL httpfs; INSTALL iceberg;'
 make test lint
-make spike
+make demo
 ```
 
-The first run generates local credentials in deploy/.env. Keep this file private and retain it alongside the volumes. The stack exposes loopback ports 5432, 9092, 9644, 8081, 9000 and 8181. Run `make down` to stop the services and retain their data. Each spike leaves a new small test table under sluice_spike.
+The first run generates local credentials in deploy/.env. Keep this file private and retain it alongside the volumes. The stack exposes loopback ports 5432, 9092, 9644, 8081, 9000 and 8181. Run `make down` to stop the services and retain their data. The [two-minute demo](docs/demo.gif) presents captured output from the live test at reading speed. The test kills the sink twice, reconciles rows with DuckDB, and deliberately introduces three differences to test the checker. `make spike` runs just the catalog round trip.
+
+## Run all three workers
+
+On a fresh checkout, run `make pipeline`. After the quickstart, use `make down` first to free the shared local ports. The pipeline uses a separate Compose project and persists its own volumes. The first build downloads and compiles the Go modules. On an empty database it creates four demo tables and their publication. The source takes a snapshot and follows WAL, the sink consumes changes, and the maintenance worker merges every 15 seconds. The target verifies all four tables. Use `make pipeline-down` to stop this project and preserve its data.
+
+For direct Compose use, run `make deploy/.env` once and then `docker compose up --build` from the root. The separate `make up` target supplies only dependencies for host processes and tests. Keep deploy/.env with the volumes it initialized.
 
 ## Evidence and limits
 
 [Design](docs/ARCHITECTURE.md) · [Test plan](docs/TEST_MATRIX.md) · [Specification](docs/SPEC.md)
 
-The spike checks a single commit. See the sink section for crash tests and the exploratory baseline.
+Read the [commit protocol](docs/articles/commit-protocol.md), [broker crash investigation](docs/articles/broker-recovery.md), [benchmark methodology](docs/bench/METHOD.md) and [release checklist](docs/RELEASE.md). The [roadmap and resumable checkpoints](docs/IMPLEMENTATION_PLAN.md) distinguish local evidence from CI and release actions.
+
+Run `make bench` for reduced cases or `SLUICE_BENCH=full make bench` for three full repetitions. The benchmark also needs Bash, Python 3 and a dedicated Docker environment with space for ten million source rows and temporary storage. `make bench-capacity` separately offers 6,000 events/s in three runs to measure sustained throughput with headroom.
 
 ## Source acceptance tests
 

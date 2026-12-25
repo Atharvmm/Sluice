@@ -56,3 +56,11 @@ sequenceDiagram
 ```
 
 The demo pins each table to partition zero. Repartitioning and uncoordinated producer changes are unsupported. Snapshot sequence precedes WAL at the same numeric LSN. A lower tuple is interpreted as replay under the ordered producer contract. The log must contain no gaps from compaction, filtering or retention. Broker offsets are never committed by this consumer. Empty Iceberg appends persist ownership or advance progress after duplicate-only batches. The kill suite uses a test subprocess with explicit partition seeks and real Writer commits. A separate group-consumer test exercises the assignment callbacks.
+
+## S7–S8 operations
+
+The YAML contract is validated against the live publication. The source masks both images before serialization. A policy ID in Kafka headers and snapshot summaries prevents mixing transforms across generations. Snapshot staging lives inside the restricted PostgreSQL schema until delivery. See [decision 9](adr/0009-contracts.md).
+
+Recovery creates a separate immutable topic, changelog and current table. Once staged, a seal binds the target broker ID, input mode, contract and row count. The recovery worker can repeat its merge without reaching the original source. This mechanism restores data at a fixed point. It does not recreate a lost live replication stream.
+
+A table worker emits a committed-row metric only after a successful catalog response. Retried ambiguous commits can therefore undercount operational metrics. Benchmark reconciliation reads Iceberg separately. The broker defaults to durable writes before startup. The isolated fault suite applies load and verifies each component after a hard restart.

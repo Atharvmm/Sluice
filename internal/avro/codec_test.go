@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,5 +168,61 @@ func TestRejectOversizedCollection(t *testing.T) {
 	}
 	if _, err = c.Decode(bad); err == nil {
 		t.Fatal("accepted a row exceeding PostgreSQL column limit")
+	}
+}
+
+// SL-F6/F16. A concurrent first registration can assign two IDs to identical schemas.
+func TestConcurrentRegistrationAliases(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/subjects/sluice-envelope-value/versions":
+			w.Write([]byte(`{"id":2}`))
+		case "/schemas/ids/1":
+			json.NewEncoder(w).Encode(map[string]string{"schema": schema})
+		case "/schemas/ids/5":
+			w.WriteHeader(404)
+			w.Write([]byte(`{"error_code":40403}`))
+		case "/schemas/ids/6":
+			json.NewEncoder(w).Encode(map[string]string{"schema": strings.Replace(schema, `"name":"Column"`, `"name":"sluice.Column"`, 1)})
+		case "/schemas/ids/7":
+			json.NewEncoder(w).Encode(map[string]string{"schema": strings.Replace(schema, "timestamp-micros", "timestamp-millis", 1)})
+		case "/schemas/ids/3":
+			json.NewEncoder(w).Encode(map[string]string{"schema": "{}"})
+		default:
+			w.WriteHeader(503)
+		}
+	}))
+	defer server.Close()
+	c, err := New(t.Context(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, raw, err := c.Encode(fixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.BigEndian.PutUint32(raw[1:5], 1)
+	if _, err = c.Decode(raw); err != nil {
+		t.Fatal(err)
+	}
+	binary.BigEndian.PutUint32(raw[1:5], 3)
+	if _, err = c.Decode(raw); err == nil {
+		t.Fatal("accepted mismatched schema")
+	}
+	binary.BigEndian.PutUint32(raw[1:5], 5)
+	if _, err = c.Decode(raw); err == nil || errors.Is(err, event.ErrRegistryUnavailable) {
+		t.Fatal("confirmed unknown ID must be quarantined", err)
+	}
+	binary.BigEndian.PutUint32(raw[1:5], 6)
+	if _, err = c.Decode(raw); err != nil {
+		t.Fatal("qualified alias", err)
+	}
+	binary.BigEndian.PutUint32(raw[1:5], 7)
+	if _, err = c.Decode(raw); err == nil {
+		t.Fatal("accepted mismatched logical type")
+	}
+	binary.BigEndian.PutUint32(raw[1:5], 4)
+	if _, err = c.Decode(raw); !errors.Is(err, event.ErrRegistryUnavailable) {
+		t.Fatal(err)
 	}
 }

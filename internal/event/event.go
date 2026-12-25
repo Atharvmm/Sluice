@@ -3,6 +3,7 @@ package event
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -25,6 +26,8 @@ type Event struct {
 	After         map[string]any `json:"after"`
 	Unchanged     []string       `json:"unchanged,omitempty"`
 }
+
+var ErrRegistryUnavailable = errors.New("cannot resolve schema ID")
 
 type Codec interface {
 	Encode(Event) (key, value []byte, err error)

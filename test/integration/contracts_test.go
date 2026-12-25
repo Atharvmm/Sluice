@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -46,7 +47,7 @@ func TestContractsPostgres(t *testing.T) {
 }
 
 // SL-F16: legacy JSON, poison, Avro and an incompatible DDL. Only the
-// first three offsets can advance. The invalid schema stays replayable.
+// first four offsets can advance. The invalid schema stays replayable.
 func TestContractsDLQ(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
@@ -72,6 +73,11 @@ func TestContractsDLQ(t *testing.T) {
 	}
 	check(source.Publisher(k, event.JSON{})(ctx, entries[:1]))
 	check(k.ProduceSync(ctx, &kgo.Record{Topic: topic, Value: []byte("private poison")}).FirstErr())
+	// A syntactically valid frame for a confirmed absent ID is poison too.
+	key, unknown, err := codec.Encode(entries[1])
+	check(err)
+	binary.BigEndian.PutUint32(unknown[1:5], 2147483646)
+	check(k.ProduceSync(ctx, &kgo.Record{Topic: topic, Key: key, Value: unknown}).FirstErr())
 	entries[3].Columns = []event.Column{cols[0], {Name: "value", OID: 23}}
 	entries[3].SchemaVersion = event.Version(entries[3].Columns)
 	check(source.Publisher(k, codec)(ctx, entries[2:]))
@@ -82,13 +88,13 @@ func TestContractsDLQ(t *testing.T) {
 	tbl, err := w.Lake.Load(ctx, topic, nil)
 	check(err)
 	summary := tbl.CurrentSnapshot().Summary.Properties
-	if summary["total-records"] != "2" || summary["sluice.offsets"] != topic+":0:3" {
+	if summary["total-records"] != "2" || summary["sluice.offsets"] != topic+":0:4" {
 		t.Fatal(summary)
 	}
 	dlq, err := kgo.NewClient(kgo.SeedBrokers("127.0.0.1:9092"), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic + ".dlq": {0: kgo.NewOffset().AtStart()}}))
 	check(err)
 	defer dlq.Close()
-	for _, want := range []int64{1, 3} {
+	for _, want := range []int64{1, 2, 4} {
 		f := dlq.PollRecords(ctx, 1)
 		check(f.Err())
 		raw := f.Records()[0].Value

@@ -30,7 +30,8 @@ jobs:
       - run: make spike
       - run: make test-snapshot
       - run: make test-sink
-      - run: make test-mvp
+      - run: make demo
+      - run: python3 -B -m unittest discover -s test/bench
       - run: make test-contracts
       - run: make test-maintenance
       - name: Check rebuild, masking and seeded crash recovery

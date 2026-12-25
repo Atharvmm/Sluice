@@ -56,3 +56,17 @@
 | DashboardFreshnessAlert | SL-F13 | S7 | Delayed heartbeats trigger the configured alert. |
 
 The low-rate minimum file size is a tuning target after the baseline. A timed flush must still expose a partial batch. See ARCHITECTURE.md for proposed decisions on keys, truncation and replay.
+
+## Executable S7 and S8 checks
+
+| Command | Coverage |
+| --- | --- |
+| make test-operations | SL-F12/F15 isolated rebuilds, mask projection, two live sink schedules |
+| SLUICE_CHAOS_100=1 make test-operations | SL-N1 live commit-boundary recovery on 100 fixture seeds |
+| make test-faults | SL-N1/N4 Toxiproxy, KRaft, disposable Compose service restarts |
+| make test-alerts | SL-F13 stale p95 histogram fixture evaluated by promtool |
+| make demo | SL-F6/F14 asserted SIGKILL offsets and independent reconciliation |
+| make pipeline | SL-N6 fresh four-table application and verifier |
+| make bench | SL-N2–N6 reduced end-to-end rehearsal |
+| SLUICE_BENCH=full make bench | SL-N2–N6 three full repetitions |
+| make bench-capacity | SL-N3 additional sustained runs with 6k/s offered |

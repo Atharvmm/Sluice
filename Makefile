@@ -72,3 +72,25 @@ test-faults:
 .PHONY: test-alerts
 test-alerts:
 	docker run --rm --network none -v "$(CURDIR)/deploy/observability:/rules:ro" -w /rules --entrypoint /bin/promtool prom/prometheus:v3.5.0 test rules rules.test.yml
+
+PIPELINE = $(COMPOSE) -f compose.yaml
+.PHONY: pipeline pipeline-down demo
+pipeline: deploy/.env
+	$(PIPELINE) up -d
+	sh test/compose/pipeline.sh
+
+pipeline-down:
+	$(PIPELINE) down
+
+demo: up
+	sh test/demo/run.sh
+
+.PHONY: bench
+bench: up
+	python3 -B -m unittest discover -s test/bench
+	bash test/bench/run.sh
+
+.PHONY: bench-capacity
+bench-capacity: up
+	@set -eu; . ./deploy/.env; export AWS_ACCESS_KEY_ID=sluice AWS_SECRET_ACCESS_KEY="$$MINIO_PASSWORD" AWS_REGION=us-east-1; \
+	for n in 1 2 3; do SLUICE_BENCH=full go test -count=1 -timeout 20m -tags=integration -run '^TestBenchCapacity$$' -v ./test/integration; done

@@ -1,0 +1,8 @@
+# SL-N6. Generate local credentials once with make deploy/.env.
+name: sluice-demo
+include:
+  - path:
+      - deploy/compose.yaml
+      - deploy/pipeline.yaml
+    project_directory: deploy
+    env_file: deploy/.env

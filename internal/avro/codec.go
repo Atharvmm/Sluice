@@ -67,11 +67,14 @@ func (c *codec) Decode(data []byte) (event.Event, error) {
 		}
 		e = legacy
 	} else {
-		if len(data) < 5 || data[0] != 0 || binary.BigEndian.Uint32(data[1:5]) != c.id {
+		if len(data) < 5 || data[0] != 0 {
 			return e, errors.New("invalid Avro framing or unknown schema ID")
 		}
 		if !boundedFrame(data[5:]) {
 			return e, errors.New("invalid or oversized Avro payload")
+		}
+		if err := c.checkID(binary.BigEndian.Uint32(data[1:5])); err != nil {
+			return e, err
 		}
 		native, rest, err := c.wire.NativeFromBinary(data[5:])
 		if err != nil {
